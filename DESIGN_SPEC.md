@@ -908,6 +908,14 @@ recipes take Quickwire, which needs Caterium research in the MAM — a different
 Steel Production — so those three can be visible before they are craftable, as vanilla recipes
 are elsewhere; a second package gated on that research stays an option.
 
+"After Basic Steel Production" means *after Steel Beam becomes available*. A progression overhaul
+can replace the vanilla milestones with its own (Satisfactory Plus does, issue #6), which would leave
+the package waiting forever for a milestone that is not in the game. So when a milestone the package
+requires is not among the game's schematics, the requirement is re-pointed at the lowest-tier
+milestone that unlocks a recipe producing Steel Beam — matched by the recipe's product, never by
+display name — or dropped when no milestone does. A requirement whose milestones are all present is
+left alone, so vanilla and a pack that already re-points it are unchanged (`FACPRShopGate`).
+
 | Buildable | Baseline recipe | Derivation |
 | --- | --- | --- |
 | **Power Rail**, length *L* | ⌈*L* / 10 m⌉ × (1 Steel Beam + 1 Cable) | One divisor for both terms, so a single multiplier expresses the whole recipe (Appendix B.2). A 40 m Rail costs 4 Steel Beams + 4 Cable. |
