@@ -1,0 +1,22 @@
+# The Power Rails package (AWESOME Shop) requires the vanilla milestone
+# /Game/FactoryGame/Schematics/Progression/Schematic_3-4 ("Basic Steel Production").
+# SatisfactoryPlus replaces the vanilla milestones with its own, so that requirement can never be
+# met and the package stays hidden. This replaces the requirement with SatisfactoryPlus's own
+# Tier 3 "Basic Steel Production" milestone, which unlocks the Steel Beam the Rail is made of.
+type: cdo
+patches:
+  - target: /AutoConnectingPowerRails/Schematics/Schematic_PowerRails.Schematic_PowerRails_C
+    properties:
+      - path: mSchematicDependencies
+        value:
+          - class: /Game/FactoryGame/AvailabilityDependencies/BP_SchematicPurchasedDependency.BP_SchematicPurchasedDependency_C
+            properties:
+              - path: mSchematics
+                value:
+                  - /SatisfactoryPlus/Content/SchematicManager/Schematics/Milestones/T3/Schematic_SF+_T3_4.Schematic_SF+_T3_4_C
+              - path: mRequireAllSchematicsToBePurchased
+                value: true
+      - path: mDependenciesBlocksSchematicAccess
+        value: true
+      - path: mHiddenUntilDependenciesMet
+        value: true
