@@ -3,6 +3,7 @@
 #include "AutoConnectingPowerRails.h"
 
 #include "ACPRBlueprintTerminalManager.h"
+#include "ACPRShopGate.h"
 #include "ACPRWirelessLinkSubsystem.h"
 #include "ACPRWireAutoOutlet.h"
 #include "ACPRWirelessPreviewComponent.h"
@@ -209,6 +210,11 @@ void FAutoConnectingPowerRailsModule::StartupModule()
 		TEXT( "hooks installed | after AddFromBuildable valid=%d | before RemoveByInstanceIndex valid=%d | before AFGBuildable::Dismantle valid=%d | after OnDesignerBuildableSpawned valid=%d | before OnBuildableDismantledInsideDesigner valid=%d | after AFGBuildableHologram::BeginPlay valid=%d" ),
 		mLightweightAddedHook.IsValid() ? 1 : 0, mLightweightRemovedHook.IsValid() ? 1 : 0, mBuildableDismantleHook.IsValid() ? 1 : 0,
 		mDesignerSpawnedHook.IsValid() ? 1 : 0, mDesignerDismantledHook.IsValid() ? 1 : 0, mMachineHologramHook.IsValid() ? 1 : 0 );
+
+	// §13: the shop package's milestone requirement, re-pointed when a progression overhaul has
+	// removed the milestone it names (issue #6). Installed from the friend class, which the protected
+	// fields it rewrites require (Config/AccessTransformers.ini).
+	FACPRShopGate::Install();
 }
 
 void FAutoConnectingPowerRailsModule::ShutdownModule()
@@ -224,6 +230,7 @@ void FAutoConnectingPowerRailsModule::ShutdownModule()
 		mBlueprintBuildModeHook.Reset();
 	}
 	FACPRWireAutoOutlet::Uninstall();
+	FACPRShopGate::Uninstall();
 	if( mLightweightAddedHook.IsValid() )
 	{
 		UNSUBSCRIBE_METHOD( AFGLightweightBuildableSubsystem::AddFromBuildable, mLightweightAddedHook );

@@ -19,6 +19,10 @@ network's swatch — and a blueprint's open terminals auto-connect at its bounda
 Auto-Connect build modes. Everything unlocks with one AWESOME Shop package after Basic Steel
 Production; the wireless outlets' recipes take Quickwire.
 
+With a progression overhaul that replaces the vanilla milestones, such as Satisfactory Plus, the
+package waits for that overhaul's own milestone that unlocks Steel Beam instead (from v1.1.3). For
+v1.1.2 and earlier, `Extras/SatisfactoryPlus/` holds an optional KDataForge pack that does the same.
+
 Single-player is tested; multiplayer is serialized but untested.
 
 ## Repository
@@ -33,6 +37,7 @@ Single-player is tested; multiplayer is serialized but untested.
 | `Config/AccessTransformers.ini` | The SML access transformers the module needs. |
 | `docs/BUILDING.md` | How to package a checkout and how to regenerate the content. |
 | `docs/EXTRACTING_GAME_FILES.md` | Getting the base game's assets into the Starter Project. |
+| `Extras/SatisfactoryPlus/` | An optional KDataForge pack that makes the Power Rails package appear in the AWESOME Shop under Satisfactory Plus, for v1.1.2 and earlier (not needed from v1.1.3). |
 
 ## Removing the mod from a save
 
