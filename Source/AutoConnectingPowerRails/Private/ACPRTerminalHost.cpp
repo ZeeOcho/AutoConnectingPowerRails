@@ -7,6 +7,7 @@
 #include "ACPRDesignerSpace.h"
 #include "ACPROutlet.h"
 #include "ACPRPowerConnectionComponent.h"
+#include "ACPRSpec.h"
 #include "ACPRTerminalComponent.h"
 #include "ACPRTerminalRegistry.h"
 #include "AutoConnectingPowerRails.h"
@@ -1220,6 +1221,40 @@ void FACPRCoupling::Resolve( AActor* actor, IACPRTerminalHost* host )
 	ScrubStrayHiddenEdges( actor, host );
 }
 
+void FACPRCoupling::LogNearMiss( const AActor* actor, const UACPRTerminalComponent* terminal,
+                                 const UACPRTerminalRegistry* registry )
+{
+	// 1.1.4: the data the coincidence tolerances are tuned against. An open terminal that found no partner
+	// is the ordinary state of every network end, so this only speaks when an opposing, open terminal in
+	// the same space stands within NearMissRadius and was still refused — i.e. the pair a player would call
+	// "touching" and the tolerance did not. Normal and lateral are printed separately because they are
+	// held to separate tolerances (ACPRSpec).
+	TArray< UACPRTerminalComponent* > nearby;
+	registry->FindNear( terminal->GetComponentLocation(), ACPRSpec::NearMissRadius, nearby );
+
+	for( const UACPRTerminalComponent* other : nearby )
+	{
+		if( !other || other == terminal || other->GetOwner() == actor || other->IsPrivateInterface() ||
+			!terminal->CanCoupleWith( other, /*checkSpace*/ true, /*checkCoincidence*/ false ) )
+		{
+			continue;
+		}
+
+		double normal = 0.0;
+		double lateral = 0.0;
+		UACPRTerminalComponent::MeasureOffset( terminal->GetComponentLocation(), other->GetComponentLocation(),
+			terminal->GetOutwardAxis(), normal, lateral );
+
+		ACPR_LOG( Display, TERM,
+			TEXT( "NEAR MISS (6.1) %s.%s <-> %s.%s | opposing and open but not coincident | normal=%.3f "
+			      "lateral=%.3f (tolerance %.1f / %.1f) | at %s and %s" ),
+			*actor->GetName(), *terminal->GetName(),
+			other->GetOwner() ? *other->GetOwner()->GetName() : TEXT( "?" ), *other->GetName(),
+			normal, lateral, ACPRSpec::CoincidenceNormalTolerance, ACPRSpec::CoincidenceLateralTolerance,
+			*terminal->GetComponentLocation().ToString(), *other->GetComponentLocation().ToString() );
+	}
+}
+
 void FACPRCoupling::TryCoupleTerminal( AActor* actor, IACPRTerminalHost* host,
                                        UACPRTerminalComponent* terminal, uint8 localIndex )
 {
@@ -1234,11 +1269,14 @@ void FACPRCoupling::TryCoupleTerminal( AActor* actor, IACPRTerminalHost* host,
 		return;
 	}
 
+	// §6.1 (1.1.4): every terminal coincident with this one by AreCoincident, the mod's one coincidence
+	// test — the same question the Rail's far-end snap and the blueprint resolver ask before they promise
+	// this Coupling.
 	TArray< UACPRTerminalComponent* > inCell;
-	registry->FindInCell( terminal->GetQuantizedLocation(), terminal, actor, inCell );
+	registry->FindCoincident( terminal->GetComponentLocation(), terminal->GetOutwardAxis(), terminal, actor, inCell );
 
-	// Coincidence is already true by construction for everything in the cell, so this filters on
-	// open, opposing and — §10.1 — the same build space.
+	// Coincidence is already true for everything found, so this filters on open, opposing and — §10.1 —
+	// the same build space.
 	TArray< UACPRTerminalComponent* > candidates;
 	for( UACPRTerminalComponent* other : inCell )
 	{
@@ -1267,6 +1305,7 @@ void FACPRCoupling::TryCoupleTerminal( AActor* actor, IACPRTerminalHost* host,
 
 	if( candidates.Num() == 0 )
 	{
+		LogNearMiss( actor, terminal, registry );
 		return;
 	}
 

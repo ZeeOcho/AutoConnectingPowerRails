@@ -49,6 +49,32 @@ namespace ACPRSpec
 	/** §7.4: "a clear metre" between a Junction's cell and another Junction or Outlet. */
 	constexpr float NeighbourClearance = CellSize;
 
+	/**
+	 * §6.1 / B.3 (1.1.4): how far apart two opposing terminals may sit and still be ONE point — the
+	 * coincidence tolerance, measured in the terminal's own frame rather than as a sphere, because a
+	 * terminal is a face:
+	 *
+	 *   - Normal:  along the outward axis — a gap between the two faces, or one sunk into the other.
+	 *              The Junction's socket is 7 uu deep and hides a few uu of it.
+	 *   - Lateral: in the face's plane — one end shifted sideways across the other. The Rail profile
+	 *              and the socket are 50 uu wide, so 5 uu is a 10 % edge step and barely visible.
+	 *
+	 * Both are kept below half of NudgeFine, so one deliberate fine-nudge step still separates a pair,
+	 * and far below the 50 uu at which two distinct Rails can stand side by side, so the tolerance
+	 * cannot make two separate terminals ambiguous. Every test that promises a Coupling (a snap, a
+	 * highlight, a blueprint link) and the test that forms one ask the SAME question through
+	 * UACPRTerminalComponent::AreCoincident — "if it snaps, it couples" by construction.
+	 */
+	constexpr double CoincidenceNormalTolerance = 5.0;
+	constexpr double CoincidenceLateralTolerance = 5.0;
+
+	/**
+	 * How far the near-miss log looks for an opposing open terminal that did NOT couple. Wide enough to
+	 * see every offset worth tuning the tolerances against, far narrower than a Junction (two faces of
+	 * one cube are 70 uu apart at the closest).
+	 */
+	constexpr double NearMissRadius = 50.0;
+
 	/** §12: the nudge steps — a whole cell, and a quarter of one with the fine modifier. */
 	constexpr float NudgeCoarse = CellSize;
 	constexpr float NudgeFine = 25.0f;

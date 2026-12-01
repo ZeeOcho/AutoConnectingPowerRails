@@ -736,7 +736,7 @@ bool AACPRJunctionHologram::AdoptCellInsertion()
 	// standalone placement. If it is geometrically in a snapped place, it couples — the Rail hologram
 	// already reaches a terminal its aim never touched (§5.1's far end). The aim stays authoritative
 	// everywhere else (§7.3): a Rail merely NEAR the cell is not a candidate; the axis has to pass
-	// through the centre on the registry's own 1 uu lattice (B.3), within §7.3's span, and exactly
+	// through the centre within the lateral coincidence tolerance (B.3), within §7.3's span, and exactly
 	// one Rail may qualify (invariant 8: two is ambiguity, and ambiguity refuses).
 	const UACPRTerminalRegistry* registry = UACPRTerminalRegistry::Get( this );
 	if( !registry )
@@ -782,8 +782,11 @@ bool AACPRJunctionHologram::AdoptCellInsertion()
 		}
 
 		const FVector onAxis = rail->GetActorLocation() + rail->GetActorQuat().GetAxisX() * at;
+		// The lateral coincidence tolerance (1.1.4), not the 1 uu lattice: a Rail that runs a fraction of a
+		// unit off the world grid (#8's off-grid networks) is still the Rail through this cell, and
+		// PlaceOnRail then puts the cube exactly on its axis.
 		if( FVector::DistSquared( onAxis, cellCentre )
-			>= UACPRTerminalComponent::LatticeQuantum * UACPRTerminalComponent::LatticeQuantum )
+			> FMath::Square( ACPRSpec::CoincidenceLateralTolerance ) )
 		{
 			continue;
 		}

@@ -620,11 +620,24 @@ bool AACPRRailHologram::TryFarEndSnap( FHitResult& hitResult )
 			const double offAxis = FVector::Dist( delta, constraint * along );
 			out_residual = offAxis;
 
-			if( along <= 0.0 || offAxis > mAxisTolerance )
+			// "If it snaps, it couples" (1.1.4, #8). The Rail cannot bend toward the target — its axis is
+			// decided — so terminal B will land at origin + axis·along, beside the target by whatever
+			// offAxis is. The snap is accepted only if THAT point is coincident with the target by the same
+			// test §6.1 will apply a tick after the build (UACPRTerminalComponent::AreCoincident). Until
+			// 1.1.3 this was a separate 5 uu radius here against an exact cell compare there, and a target
+			// 1.1 uu off the axis snapped, lit, built, and never coupled.
+			if( along <= 0.0 ||
+				!UACPRTerminalComponent::AreCoincident( origin + constraint * along,
+					terminal->GetComponentLocation(), terminal->GetOutwardAxis() ) )
 			{
 				if( count ) { ++rejAxis; }
 				return false;
 			}
+
+			// The length is the projection, not the distance: the Rail stays on its axis and ends in the
+			// target's face plane, with the normal gap exactly zero; only the lateral offset (within
+			// tolerance) remains. Tidy wherever the geometry is ours to choose.
+			out_length = along;
 		}
 
 		return true;
@@ -803,8 +816,16 @@ bool AACPRRailHologram::TryFarEndSnap( FHitResult& hitResult )
 	// the lattice (7.5 m) vanilla can only show 8 m and the build stays exact. mFarPoint keeps the true
 	// point for everything of ours.
 	{
-		const FVector direction = ( mFarPoint - origin ).GetSafeNormal();
-		const FVector handed = mFarPoint - direction * FMath::Min( 0.5 * minimum, 0.5 * bestLength );
+		// Measured from where terminal B will actually be: on a decided axis that is the projection, a
+		// lateral offset within the coincidence tolerance short of mFarPoint.
+		const FVector constraintAxis = IsAnchorSnapped()
+			? mAnchorOutward
+			: ( IsLaneDriving() ? mLaneAxis : FVector::ZeroVector );
+		const FVector endPoint = constraintAxis.IsNearlyZero()
+			? mFarPoint
+			: origin + constraintAxis.GetSafeNormal() * bestLength;
+		const FVector direction = ( endPoint - origin ).GetSafeNormal();
+		const FVector handed = endPoint - direction * FMath::Min( 0.5 * minimum, 0.5 * bestLength );
 		hitResult.ImpactPoint = handed;
 		hitResult.Location = handed;
 	}
@@ -1810,11 +1831,10 @@ void AACPRRailHologram::SetHologramLocationAndRotation( const FHitResult& hitRes
 
 	// §5.1's second end, and it runs before the axis constraint rather than after it.
 	//
-	// A far-end snap produces an aim point that is exactly a terminal's location — which, when the
-	// near end is snapped, TryFarEndSnap has already proved lies on the anchor's ray to within
-	// mAxisTolerance. Projecting it again could only move it off the cell it was chosen for, by
-	// whatever float noise the projection carries, and the whole point of the snap is that the two
-	// cells compare EQUAL as integers. So the constraint stands down when the snap fires.
+	// A far-end snap produces an aim point on the anchor's ray (TryFarEndSnap hands vanilla the
+	// projection), and the build's length comes from the snap, not from this aim — TryFarEndSnap has
+	// already proved the end it produces is coincident with the target by §6.1's own test. So the
+	// constraint stands down when the snap fires.
 	//
 	// Step 2 only: the far end is length, and there is no length until the near end is placed.
 	if( mIsBridge )
@@ -2168,13 +2188,13 @@ const UACPRTerminalComponent* AACPRRailHologram::FindFarEndCoincidence() const
 		return nullptr;
 	}
 
-	// Terminal B of the Rail this hologram builds: at `length` along the actor's X, outward +X.
+	// Terminal B of the Rail this hologram builds: at `length` along the actor's X, outward +X. Found by
+	// the same coincidence test §6.1 couples with (1.1.4), so what lights here is what couples.
 	const FVector forward = GetActorForwardVector();
-	const FIntVector farCell = UACPRTerminalComponent::QuantizeLocation( GetActorLocation() + forward * length );
 	const FIntVector railB = UACPRTerminalComponent::QuantizeDirection( forward );
 
 	TArray< UACPRTerminalComponent* > inCell;
-	registry->FindInCell( farCell, nullptr, nullptr, inCell );
+	registry->FindCoincident( GetActorLocation() + forward * length, forward, nullptr, nullptr, inCell );
 
 	const AFGBuildableBlueprintDesigner* space = GetPlacementDesigner();
 	for( const UACPRTerminalComponent* terminal : inCell )

@@ -63,6 +63,9 @@ public:
 	void UnregisterTerminal( UACPRTerminalComponent* terminal );
 
 	/**
+	 * Every registered terminal in the exact 1 uu cell `cell`. Not a coincidence test since 1.1.4 (that is
+	 * FindCoincident); kept for callers that genuinely mean "this cell".
+	 *
 	 * Every registered terminal in the same cell as `cell`, excluding `exclude` and anything whose
 	 * owner is `excludeOwner` — a Rail's own two terminals must never be candidates for each other.
 	 */
@@ -70,6 +73,17 @@ public:
 	                 const UACPRTerminalComponent* exclude,
 	                 const AActor* excludeOwner,
 	                 TArray< UACPRTerminalComponent* >& out_terminals ) const;
+
+	/**
+	 * §6.1 (1.1.4): every registered terminal coincident with a face at `position` facing `outward`, by
+	 * UACPRTerminalComponent::AreCoincident — the tolerant successor to FindInCell for every coincidence
+	 * question. Same exclusions as FindInCell. Cost: FindNear over a radius of a few uu, so one to eight
+	 * buckets and the cells in them.
+	 */
+	void FindCoincident( const FVector& position, const FVector& outward,
+	                     const UACPRTerminalComponent* exclude,
+	                     const AActor* excludeOwner,
+	                     TArray< UACPRTerminalComponent* >& out_terminals ) const;
 
 	/**
 	 * Every registered terminal on a ray, which is §5.1's "the first terminal encountered along the

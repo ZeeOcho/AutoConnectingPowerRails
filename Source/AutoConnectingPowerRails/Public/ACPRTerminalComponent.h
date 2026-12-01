@@ -93,23 +93,46 @@ public:
 	FVector GetOutwardAxis() const { return GetComponentTransform().GetUnitAxis( EAxis::X ); }
 
 	/**
-	 * B.3: "Quantize terminal positions on registration and compare quantized values for equality."
+	 * The terminal's 1 uu cell: the registry's KEY, and what the log prints. Since 1.1.4 it is no longer
+	 * the coincidence test — AreCoincident is.
 	 *
-	 * Deliberately not an epsilon compare. Two terminals are coincident when their quantized cells
-	 * are equal and by no other test, which is what keeps §6.1's coincident-pair rule from becoming
-	 * a proximity rule — invariant 2 says proximity never couples on its own.
-	 *
-	 * The quantum is 1 uu. Everything here lands on the 1 m grid or on our own 25 uu nudge: the two
-	 * terminals of a 5 m Rail quantize to cells exactly 500 uu apart from placement floats such as
-	 * 5150.008. The known cost is a boundary: two terminals 0.2 uu apart that straddle a
-	 * cell edge quantize differently and will not couple. That is accepted rather than papered over
-	 * — B.3 forbids the runtime epsilon that would fix it, and terminals produced by the same
-	 * snapping machinery produce identical values rather than near ones.
+	 * Until 1.1.3 two terminals were coincident exactly when their cells were equal (B.3's original
+	 * "compare quantized values for equality"). That assumed every terminal comes out of the same
+	 * snapping machinery and so produces identical floats. Blueprints (#9), free nudges and off-grid
+	 * foundations (#8) break the assumption: they produce terminals a fraction of a unit apart, and an
+	 * exact cell compare turns that into a coin toss at every cell edge (0.2 uu apart across a boundary
+	 * never coupled; 0.98 uu apart inside one did). The cell stays as the index key; the question
+	 * "is this one point" moved to a tolerance measured in the terminal's own frame.
 	 */
 	static FIntVector QuantizeLocation( const FVector& worldLocation );
 
 	/** The quantum, in uu: two points closer than this are the same point everywhere the mod compares geometry. */
 	static constexpr double LatticeQuantum = 1.0;
+
+	/**
+	 * §6.1 / B.3: are two points ONE terminal position, seen from a face whose outward axis is
+	 * `outward`? The offset b − a is split into its component along the axis (normal: a gap or an
+	 * overlap between the faces) and the rest (lateral: a sideways shift across the face), and each is
+	 * held to its own tolerance (ACPRSpec::CoincidenceNormalTolerance / CoincidenceLateralTolerance).
+	 *
+	 * The one coincidence test in the mod. Coupling (CanCoupleWith), the Rail's far-end snap and
+	 * highlight, and the blueprint resolver all call this and nothing else, which is what makes "if it
+	 * snaps, it couples" true by construction rather than by two numbers happening to agree.
+	 *
+	 * For two OPPOSING terminals the split is the same from either side (the axes are negatives of
+	 * each other up to the direction quantum), so the answer does not depend on who asks.
+	 */
+	static bool AreCoincident( const FVector& a, const FVector& b, const FVector& outward );
+
+	/** The two halves AreCoincident judges, for the log: |normal| and lateral distance, in uu. */
+	static void MeasureOffset( const FVector& a, const FVector& b, const FVector& outward,
+	                           double& out_normal, double& out_lateral );
+
+	/** AreCoincident from this terminal's position and outward axis. */
+	bool IsCoincidentWith( const UACPRTerminalComponent* other ) const;
+
+	/** The radius that contains every position AreCoincident accepts, for a registry broadphase. */
+	static double CoincidenceRadius();
 
 	/** This terminal's cell. */
 	FIntVector GetQuantizedLocation() const { return QuantizeLocation( GetComponentLocation() ); }
@@ -131,13 +154,16 @@ public:
 	static FIntVector QuantizeDirection( const FVector& direction );
 
 	/**
-	 * §6.1: exactly coincident, opposing, and both open. No epsilon appears anywhere in here.
+	 * §6.1: coincident (AreCoincident, since 1.1.4), opposing, and both open.
 	 *
 	 * And §10.1: both owners in the same build space — the world, or one particular Blueprint Designer.
 	 * `checkSpace` exists for one caller only: FACPRCoupling::TryCoupleTerminal asks a second time with
 	 * it off, so a pair refused ONLY for its spaces can be logged. Nothing may couple on that answer.
+	 * `checkCoincidence` likewise exists only for the near-miss log (1.1.4): "would this pair couple
+	 * if it were in the same place?" Nothing may couple on that answer either.
 	 */
-	bool CanCoupleWith( const UACPRTerminalComponent* other, bool checkSpace = true ) const;
+	bool CanCoupleWith( const UACPRTerminalComponent* other, bool checkSpace = true,
+	                    bool checkCoincidence = true ) const;
 
 	/** One line of state, for the log. */
 	FString Describe() const;

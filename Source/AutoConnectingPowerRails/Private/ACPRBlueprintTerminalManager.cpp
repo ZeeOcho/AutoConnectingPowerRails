@@ -1074,16 +1074,18 @@ FACPRBlueprintTerminalManager::EPairFault FACPRBlueprintTerminalManager::Evaluat
 		return EPairFault::NotAhead;
 	}
 
-	// §10.4 step 9, "matching quantized position": the Rail a hand would build from this terminal along its
-	// own axis must end on the target's cell. Terminal B of the generated Rail is exactly Start + D * L.
+	// §10.4 step 9, "matching position": the Rail a hand would build from this terminal along its own axis
+	// must end ON the target — by §6.1's coincidence test (1.1.4), the one the built bridge's registration
+	// will ask, so the link icon is shown exactly when the Coupling will form. Terminal B of the generated
+	// Rail is exactly Start + D * L: the length is the projection, so the normal gap is zero by construction
+	// and only a lateral offset within tolerance can remain. Until 1.1.3 this compared 1 uu cells, and a
+	// blueprint built off the Rails' world grid in its Designer (#9) missed by a fraction of a unit.
 	// Not `far`: <windows.h> defines `far` (and `near`) as empty macros.
 	const FVector farPoint = frame.P + frame.D * length;
-	const FIntVector farQ = UACPRTerminalComponent::QuantizeLocation( farPoint );
-	const FIntVector targetQ = target->GetQuantizedLocation();
 
-	if( farQ != targetQ )
+	if( !UACPRTerminalComponent::AreCoincident( farPoint, c, target->GetOutwardAxis() ) )
 	{
-		out_cell = farQ;
+		out_cell = UACPRTerminalComponent::QuantizeLocation( farPoint );
 		out_value = FVector::Dist( farPoint, c );
 		return EPairFault::FarEndMisses;
 	}
@@ -1141,11 +1143,13 @@ void FACPRBlueprintTerminalManager::Discover( FState& state, const FTerminalFram
 		return;
 	}
 
-	// §6.1 first — the coincident pair, exactly what the placed host's own registration will ask. Reported,
-	// not latched: coincidence couples in every mode, so there is nothing for a click to decide.
+	// §6.1 first — the coincident pair, exactly what the placed host's own registration will ask (the same
+	// tolerant test since 1.1.4, so a blueprint terminal a fraction of a unit off its partner is still
+	// Direct rather than a ray hit at t ≈ 0 refused as NotAhead). Reported, not latched: coincidence couples
+	// in every mode, so there is nothing for a click to decide.
 	{
 		TArray< UACPRTerminalComponent* > inCell;
-		registry->FindInCell( frame.PQ, nullptr, nullptr, inCell );
+		registry->FindCoincident( frame.P, frame.D, nullptr, nullptr, inCell );
 
 		int32 direct = 0;
 		UACPRTerminalComponent* directTarget = nullptr;
@@ -1278,7 +1282,8 @@ void FACPRBlueprintTerminalManager::FollowLatched( FState& state, const FTermina
 
 	// Nudged exactly onto the latched target: the pair is now coincident, §6.1 couples it with no Rail at
 	// all, and a zero-length bridge is not a Rail. Still latched, still valid — just nothing to build.
-	if( target && target->IsOpen() && target->GetQuantizedLocation() == frame.PQ &&
+	if( target && target->IsOpen() &&
+		UACPRTerminalComponent::AreCoincident( frame.P, target->GetComponentLocation(), frame.D ) &&
 		target->GetQuantizedOutward() == ACPRNegate( frame.OutQ ) &&
 		FACPRSpace::OfActor( target->GetOwner() ) == GetPlacementSpace() )
 	{
