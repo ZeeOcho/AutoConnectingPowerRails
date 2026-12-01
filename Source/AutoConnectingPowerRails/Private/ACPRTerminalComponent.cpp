@@ -150,7 +150,45 @@ FIntVector UACPRTerminalComponent::QuantizeDirection( const FVector& direction )
 	return FIntVector( quantize( unit.X ), quantize( unit.Y ), quantize( unit.Z ) );
 }
 
-bool UACPRTerminalComponent::CanCoupleWith( const UACPRTerminalComponent* other, bool checkSpace ) const
+void UACPRTerminalComponent::MeasureOffset( const FVector& a, const FVector& b, const FVector& outward,
+                                            double& out_normal, double& out_lateral )
+{
+	const FVector delta = b - a;
+	const FVector axis = outward.GetSafeNormal();
+	if( axis.IsNearlyZero() )
+	{
+		// No face to measure against: treat the whole offset as lateral, which is the stricter reading.
+		out_normal = 0.0;
+		out_lateral = delta.Size();
+		return;
+	}
+
+	const double along = FVector::DotProduct( delta, axis );
+	out_normal = FMath::Abs( along );
+	out_lateral = ( delta - axis * along ).Size();
+}
+
+bool UACPRTerminalComponent::AreCoincident( const FVector& a, const FVector& b, const FVector& outward )
+{
+	double normal = 0.0;
+	double lateral = 0.0;
+	MeasureOffset( a, b, outward, normal, lateral );
+	return normal <= ACPRSpec::CoincidenceNormalTolerance && lateral <= ACPRSpec::CoincidenceLateralTolerance;
+}
+
+bool UACPRTerminalComponent::IsCoincidentWith( const UACPRTerminalComponent* other ) const
+{
+	return other && AreCoincident( GetComponentLocation(), other->GetComponentLocation(), GetOutwardAxis() );
+}
+
+double UACPRTerminalComponent::CoincidenceRadius()
+{
+	return FMath::Sqrt( FMath::Square( ACPRSpec::CoincidenceNormalTolerance ) +
+	                    FMath::Square( ACPRSpec::CoincidenceLateralTolerance ) );
+}
+
+bool UACPRTerminalComponent::CanCoupleWith( const UACPRTerminalComponent* other, bool checkSpace,
+                                            bool checkCoincidence ) const
 {
 	if( !other || other == this || other->GetOwner() == GetOwner() )
 	{
@@ -172,12 +210,14 @@ bool UACPRTerminalComponent::CanCoupleWith( const UACPRTerminalComponent* other,
 		return false;
 	}
 
-	// §6.1: "two exactly coincident, opposing, open terminals". Both halves are integer equalities.
+	// §6.1: "coincident, opposing, open terminals".
 	//
-	// Coincident: the same cell. Not "within a tolerance of" the same cell — invariant 2 says
-	// proximity never couples on its own, and an epsilon here is exactly how a coincidence rule
-	// turns into a proximity rule by degrees.
-	if( GetQuantizedLocation() != other->GetQuantizedLocation() )
+	// Coincident: one point within the coincidence tolerance, measured in this face's frame
+	// (AreCoincident). Until 1.1.4 this was an exact cell compare, which made two terminals a fraction
+	// of a unit apart couple or not depending on where a cell edge fell (#8, #9). The tolerance is a
+	// noise budget — 5 uu on a 50 uu face — not a reach: invariant 2 still holds, because nothing
+	// that a player would call "near" rather than "on" is inside it.
+	if( checkCoincidence && !IsCoincidentWith( other ) )
 	{
 		return false;
 	}

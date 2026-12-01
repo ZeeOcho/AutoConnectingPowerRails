@@ -24,6 +24,7 @@
 #include "ACPRTerminalHost.generated.h"
 
 class UACPRTerminalComponent;
+class UACPRTerminalRegistry;
 class UACPRPowerConnectionComponent;
 class AFGBuildableBlueprintDesigner;
 struct FACPRSpaceFilter;
@@ -642,6 +643,10 @@ struct AUTOCONNECTINGPOWERRAILS_API FACPRCoupling
 	/** Find and make the coincident pair for one terminal, if there is exactly one candidate. */
 	static void TryCoupleTerminal( AActor* actor, IACPRTerminalHost* host,
 	                               UACPRTerminalComponent* terminal, uint8 localIndex );
+
+	/** 1.1.4: one line per opposing open terminal near `terminal` that still did not couple. */
+	static void LogNearMiss( const AActor* actor, const UACPRTerminalComponent* terminal,
+	                         const UACPRTerminalRegistry* registry );
 
 	/** Joins two terminals and records the Coupling on both owners. */
 	static void Form( AActor* actor, IACPRTerminalHost* host,

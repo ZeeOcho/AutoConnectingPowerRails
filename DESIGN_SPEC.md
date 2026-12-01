@@ -277,7 +277,7 @@ common point of its six terminals. The worst case on a chain of maximum-length R
 A Coupling is saved state, not a purchased buildable. It arises only from a construction event:
 
 1. an accepted terminal snap during Rail, Junction or terminal-mounted Outlet construction; or
-2. an accepted coincident pair — two exactly coincident, opposing, open terminals — arising from
+2. an accepted coincident pair — two coincident, opposing, open terminals — arising from
    any construction, including blueprint placement in *every* mode.
 
 A Coupling has no visual of its own. What the player sees is both terminals' state cue changing
@@ -287,6 +287,25 @@ rotationally neutral.
 Coincidence couples however achieved, including free-hand placement or nudging that lands
 exactly. Players build on the 1 m grid routinely, so this is common rather than exotic, and
 coupling is what someone who aligned two terminals almost always wants.
+
+**Coincident** means one point within a small noise budget, measured in the terminal's own frame
+because a terminal is a face: at most **5 uu along the outward axis** (a gap between the faces, or
+one sunk into the other) and at most **5 uu across the face** (a sideways shift). Both stay below
+half the fine nudge, so one deliberate fine step still separates a pair, and far below the 50 uu at
+which two distinct Rails can stand side by side, so the budget never makes two terminals
+ambiguous. It exists because the mod does not control every placement: a blueprint places its
+Rails rigidly wherever the player puts it (§10), and free nudges and off-grid foundations put
+terminals a fraction of a unit off the 1 m grid. Rails stay freely placeable; the grid and §11's
+lanes are a convenient default, not a constraint.
+
+**If it snaps, it couples.** Every test that promises a Coupling — a terminal snap and its
+highlight (§5.1, §12), a blueprint link icon (§10) — and the test that forms it ask the same
+coincidence question, so nothing lights that will not couple. Where the mod chooses the geometry it
+builds exactly (a far-end snap's length is the projection onto the Rail's axis, so the normal gap
+is zero), and it never moves anything already built to tidy a seam. Until 1.1.4 coincidence was an
+exact 1 uu cell compare against a separate 5 uu snap radius; a far end 1.1 uu off the axis snapped,
+lit, built and never coupled (#8), and a blueprint built off the grid in its Designer did not
+couple at all (#9).
 
 **When it forms.** A Coupling forms the instant its second host registers its terminals — at
 the end of that host's own `BeginPlay`, for a built, loaded or blueprint-placed host alike — and
@@ -407,7 +426,8 @@ that does not exist. "Unrelated" excludes the one host the placement is attached
 being split, whose body is in the cell by design, or the host being mated to, whose terminal
 lies on the cube's face. A Rail crossing a cell that is attached to a *different* host is never
 split or absorbed; to turn an existing crossing into a Junction, rebuild the second axis onto its
-terminals. A standalone cell exactly on a Rail's axis is not a crossing but an insertion (§7.3).
+terminals. A standalone cell on a Rail's axis (within §6.1's lateral coincidence tolerance) is not a crossing
+but an insertion (§7.3).
 
 ### 7.5 Cost ledger and dismantling
 
@@ -631,7 +651,8 @@ Each BP terminal has snap position *p* and outward unit direction *d*, giving th
 7. More than one terminal at that distance: ambiguous, no proposal.
 8. Sole first hit belonging to the new blueprint, capped, coupled, Outlet-occupied, or with a
    non-opposing axis: blocks, no proposal.
-9. Sole first hit an open OB terminal with matching quantized position and opposing axis: the
+9. Sole first hit an open OB terminal whose position the generated Rail's far end is coincident with
+   (§6.1) and with an opposing axis: the
    source's only possible target.
 10. A separated pair must pass the ordinary Rail hologram validation — the same validator the
     manual tool uses. Under soft clearance that means length and axis only; a generated Rail
@@ -1642,15 +1663,23 @@ steps is empty.
   evaluation is gated on the body transform it reads, runs only while vanilla drives it (§10.2),
   and validates a bridge when its inputs change (§10.6); bridges refuse vanilla's per-child
   placement calls and are placed by the manager alone.
-- Quantize terminal **positions** on registration and compare quantized values for equality.
-  Quantize a terminal's **outward direction** from its real transform — the Rail's actor axis,
+- Index terminal **positions** by their 1 uu cell on registration, and decide coincidence with one
+  test, `UACPRTerminalComponent::AreCoincident`: the offset between the two positions split into
+  its component along the outward axis and the rest, each held to its own tolerance
+  (`ACPRSpec::CoincidenceNormalTolerance` and `CoincidenceLateralTolerance`, 5 uu each, §6.1).
+  Every coincidence question — §6.1's coupling, §5.1's far-end snap and highlight, §10.4's direct
+  pair, bridge end and latched pair, §7.3's insertion-by-cell — goes through it, and the registry
+  answers it with `FindCoincident`. (Until 1.1.4 positions were compared as quantized cells for
+  equality, which made two terminals 0.2 uu apart across a cell edge never couple.) Quantize a terminal's **outward direction** from its real transform — the Rail's actor axis,
   the Junction's rotated face axis, an Outlet's host — onto a fixed direction grid
   (`ACPRSpec::DirectionQuantum`: 1/100 per component, 0.6°), never from rounded positions: a
   direction reduced from two rounded cells depends on the distance between them, so a 50 uu
   face and a 9 m Rail that agree to a fraction of a degree reduce to different integers at any
-  angle but 0°, 45° and 90°. Introduce no runtime epsilon comparisons in the resolver. The two
-  quanta — 1 uu for positions, 1/100 for directions — are the only tolerances the mod has, and
-  every geometric coincidence test uses them.
+  angle but 0°, 45° and 90°. Introduce no other runtime epsilon comparisons in the resolver. The
+  coincidence tolerance for positions and the 1/100 quantum for directions are the only
+  tolerances the mod has, and every geometric coincidence test uses them. A pair that is opposing
+  and open within `ACPRSpec::NearMissRadius` (50 uu) but not coincident is logged as a `NEAR MISS`
+  line with its normal and lateral offsets — the data the tolerances are tuned against.
 - Model terminal-mounted Outlet attachment as a Coupling to a private one-sided interface, so the
   three terminal states stay authoritative.
 - Represent a Coupling only as reciprocal saved terminal state and a hidden vanilla power edge.

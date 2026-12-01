@@ -139,6 +139,38 @@ void UACPRTerminalRegistry::FindInCell( const FIntVector& cell,
 	}
 }
 
+void UACPRTerminalRegistry::FindCoincident( const FVector& position, const FVector& outward,
+                                            const UACPRTerminalComponent* exclude,
+                                            const AActor* excludeOwner,
+                                            TArray< UACPRTerminalComponent* >& out_terminals ) const
+{
+	out_terminals.Reset();
+
+	// The broadphase is on cell keys, and a key is its terminal's position rounded — up to sqrt(3)/2 uu
+	// away from it. One unit of slack on the radius keeps every accepted terminal inside the query.
+	TArray< UACPRTerminalComponent* > nearby;
+	FindNear( position, UACPRTerminalComponent::CoincidenceRadius() + 1.0, nearby );
+
+	for( UACPRTerminalComponent* terminal : nearby )
+	{
+		if( !terminal || terminal == exclude )
+		{
+			continue;
+		}
+
+		// See FindInCell: a Rail's own two terminals are never candidates for each other.
+		if( excludeOwner && terminal->GetOwner() == excludeOwner )
+		{
+			continue;
+		}
+
+		if( UACPRTerminalComponent::AreCoincident( position, terminal->GetComponentLocation(), outward ) )
+		{
+			out_terminals.Add( terminal );
+		}
+	}
+}
+
 void UACPRTerminalRegistry::FindAlongAxis( const FVector& origin, const FVector& axis,
                                            double minAlong, double maxAlong, double tolerance,
                                            TArray< UACPRTerminalComponent* >& out_terminals ) const
