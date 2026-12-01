@@ -3,21 +3,21 @@ Auto-Connecting Power Rails - SatisfactoryPlus patch (KDataForge pack)
 
 What it does
 ------------
-With SatisfactoryPlus installed, the "Power Rails" package never shows up in the AWESOME Shop.
-The package waits for the vanilla "Basic Steel Production" milestone, which SatisfactoryPlus
-replaces with its own. This pack makes the package wait for SatisfactoryPlus's Tier 3
-"Basic Steel Production" milestone instead. Nothing else changes: same price (4 FICSIT Coupons),
-same recipes, same place in the shop (Management > Power).
+With SatisfactoryPlus installed, the "Power Rails" package never shows up in the AWESOME Shop,
+for two reasons:
+
+- SatisfactoryPlus rebuilds the game's list of schematics and keeps only the ones registered with
+  it. Other mods' schematics, like the Power Rails package, are dropped. This pack registers it.
+- The package waits for the vanilla "Basic Steel Production" milestone, which SatisfactoryPlus
+  replaces with its own. This pack makes it wait for SatisfactoryPlus's Tier 3
+  "Basic Steel Production" milestone instead.
+
+Nothing else changes: same price (4 FICSIT Coupons), same recipes, same place in the shop
+(Management > Power).
 
 It only does anything when both SatisfactoryPlus and Auto-Connecting Power Rails are loaded.
-KDataForge is already installed with SatisfactoryPlus; nothing else is needed.
-
-Not needed from Auto-Connecting Power Rails v1.1.3 on
------------------------------------------------------
-From v1.1.3, Auto-Connecting Power Rails finds the right milestone by itself when a mod such as
-SatisfactoryPlus replaces the vanilla ones, so this pack is only needed with v1.1.2 and earlier.
-Leaving it installed with v1.1.3 or later does no harm, as both pick the same milestone, but you
-can remove it (see "Remove" below).
+KDataForge is already installed with SatisfactoryPlus; nothing else is needed. It works with
+every version of Auto-Connecting Power Rails.
 
 Install
 -------
@@ -35,7 +35,7 @@ Install
 Check that it worked
 --------------------
 - Type  /kdf report  in chat. The pack "AutoConnectingPowerRailsSFPlus" should be listed with
-  its document applied and no errors.
+  its two documents applied and no errors.
 - Once SatisfactoryPlus's Tier 3 "Basic Steel Production" milestone is bought (or if it already
   is), "Power Rails" appears in the AWESOME Shop under Management > Power.
 
