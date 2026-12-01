@@ -2630,7 +2630,7 @@ const TCHAR* FACPRBlueprintTerminalManager::DescribePairFault( EPairFault fault 
 		case EPairFault::None:              return TEXT( "-" );
 		case EPairFault::TargetGone:        return TEXT( "target gone" );
 		case EPairFault::NotAhead:          return TEXT( "target is not ahead of the BP terminal" );
-		case EPairFault::FarEndMisses:      return TEXT( "far end lands off the target's cell" );
+		case EPairFault::FarEndMisses:      return TEXT( "far end misses the target beyond the coincidence tolerance" );
 		case EPairFault::TargetNotOpposing: return TEXT( "target outward does not oppose the bridge's far end" );
 		case EPairFault::BPNotOpposing:     return TEXT( "BP outward does not oppose the bridge's near end" );
 		case EPairFault::TooShort:          return TEXT( "too short for a Rail" );
