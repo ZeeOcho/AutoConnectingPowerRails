@@ -1,4 +1,0 @@
-type: schematic
-schematics:
-  - class: /AutoConnectingPowerRails/Schematics/Schematic_PowerRails.Schematic_PowerRails_C
-    register: true
