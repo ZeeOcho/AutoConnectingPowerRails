@@ -27,7 +27,7 @@ class UFGSchematic;
  * removed and the package is available from the start.
  *
  * A requirement whose milestones are all present is never touched: in vanilla nothing changes, and
- * a KDataForge pack that already re-points it (Extras/SatisfactoryPlus) stays as it is.
+ * a KDataForge pack that already re-points it (KPatchwork's for Satisfactory Plus) stays as it is.
  *
  * The rewrite is on the package's class defaults, where the game reads the requirement from, and
  * happens on every process (server and each client: the shop is drawn and filtered locally, and

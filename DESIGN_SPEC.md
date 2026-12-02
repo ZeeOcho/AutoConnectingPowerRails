@@ -936,6 +936,9 @@ requires is not among the game's schematics, the requirement is re-pointed at th
 milestone that unlocks a recipe producing Steel Beam — matched by the recipe's product, never by
 display name — or dropped when no milestone does. A requirement whose milestones are all present is
 left alone, so vanilla and a pack that already re-points it are unchanged (`FACPRShopGate`).
+Satisfactory Plus goes further and keeps only the schematics registered with it, so the package is
+not in the game at all and nothing here can reach it; there KPatchwork's KDataForge pack (from
+2026.4.100) registers the package and re-points it, and this mod ships no pack of its own.
 
 | Buildable | Baseline recipe | Derivation |
 | --- | --- | --- |
