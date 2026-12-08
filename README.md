@@ -26,7 +26,9 @@ Satisfactory Plus requires, registers ours and gates it on Tier 3 "Basic Steel P
 every ACPR version. If you installed our standalone pack (`sfplus-pack-*` releases), update
 KPatchwork and delete `FactoryGame\DataForge\AutoConnectingPowerRailsSFPlus\`.
 
-Single-player is tested; multiplayer is serialized but untested.
+Multiplayer and dedicated servers (Windows and Linux) are supported from 1.2.0. Clients and the
+server must run the same version: blueprint auto-connect checks this and builds no bridges if
+they differ.
 
 ## Repository
 

@@ -4,7 +4,7 @@
 | --- | --- |
 | Mod title | **Auto-Connecting Power Rails** (short: **Power Rails**) |
 | Mod reference / plugin / source name | **AutoConnectingPowerRails** |
-| Status | Implemented and tested in single-player. The construct message and hologram state are serialized for multiplayer (§14) but untested with a second player. |
+| Status | Implemented and tested in single-player. 1.2.0 makes it multiplayer-ready (§14): blueprint bridges for clients within the construct message's size limit, replicated host state that survives net dormancy, client-side cues and collars. Packaged for Windows and for Windows and Linux dedicated servers. |
 
 §1–§15 are the rules. Appendices hold art direction, implementation notes and engine
 verification — different readers, different change rates.
@@ -1013,10 +1013,28 @@ that tuning:
   replicated, under a mod-owned schema version distinct from FactoryGame's.
 - **What a hologram decided travels with the construct message.** A Rail hologram's far snap and
   requested length, lane length and bridge flag; a Junction hologram's insertion host and centre;
-  a Cap's or Outlet's host, terminal index and mode — all are serialized with the hologram, and a
-  blueprint's latched terminals, targets and lengths with its construct message, so the server
-  builds from what the client previewed rather than from its own re-aim. Serialized and
-  replicated; **untested with a second player**, which is why the first release is single-player.
+  a Cap's or Outlet's host, terminal index and mode — all are serialized with the hologram, so the
+  server builds from what the client previewed rather than from its own re-aim.
+- **A blueprint's construct message stays small (1.2.0).** The game delivers one placement request
+  of at most 65 534 bytes and drops a larger one without a word (measured by Vertical Conveyor
+  Auto-Connect), and a large blueprint fills much of it already. So the manager sends a format
+  byte, its state count, one latch bit per boundary state and, per latched state, the latched
+  target as a net reference; lengths and bridges are not sent. The bridge child holograms are left
+  out of the blueprint's message altogether, and the server's manager rebuilds them from the latch
+  bits: same target (or, if the reference does not resolve, §10.4 again on the server's world, never
+  taking a target twice), its own bridge child, enabled before the server prices the placement.
+  Construct then revalidates exactly as for a local placement. A state the server cannot rebuild
+  is released with a Warning rather than refusing the whole placement. A client whose request is
+  over the limit logs an Error naming the size. The message carries a format byte, so a client and
+  server on different message formats build no bridges and say so.
+- **Clients see what the server decided.** Each host replicates one byte per terminal (its state,
+  plus a bit for "coupled to a Junction", which picks a Rail collar's bridged mesh on a client) and
+  the network's power; Caps and Outlets replicate their seat; Wireless Outlets their link ends. Every
+  change flushes the actor's net dormancy, so a dormant buildable still sends it. A client plays
+  §12's cue from the replicated Open-to-Coupled transition of an actor already in play (never from an
+  actor's first replication), one spark per Coupling; a dedicated server plays none. A client keeps
+  the Wireless Outlet index for its previews and makes no link; ties between equally near outlets
+  are broken by position, not by name, so a client's preview and the server's choice agree.
 - Runtime behaviour is event-driven: register and unregister terminals and attachments on
   construction, load, split, remap and dismantle; indicators change on the events that change
   them (§12). **No host ticks, no host polls, and no hologram ticks for the mod's sake.**
@@ -1050,8 +1068,8 @@ that tuning:
 ### Verify
 
 - Host, client, dedicated-server and late-join produce identical topology, ledgers, groups and
-  circuit edges, with concurrent terminal contention resolving atomically. *(Open: no second-player
-  test has been run.)*
+  circuit edges, with concurrent terminal contention resolving atomically. *(1.2.0 is the first
+  release built for this; its PR carries the Windows and Linux dedicated-server test list.)*
 - Loading discovers no couplings that were not saved.
 - No per-tick or periodic scan exists at any network size.
 - Editor Data Validation reports all seven Blueprint leaves valid before cooking: required mesh
