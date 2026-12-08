@@ -15,5 +15,3 @@ DerivedDataCache/
 # Python bytecode from the editor scripts, and their logs and scratch output
 __pycache__/
 Scripts/Temp/
-
-Config/Alpakit.ini
