@@ -63,6 +63,15 @@ public:
 	void UnregisterTerminal( UACPRTerminalComponent* terminal );
 
 	/**
+	 * Bumped whenever any terminal is registered, unregistered or changes state, in any world. A
+	 * cached answer about the terminals — the blueprint manager's preview of a hologram held still —
+	 * is stale once this moves (VCAC 1.1.0's world-change counter). In multiplayer another player's
+	 * build is such a change.
+	 */
+	static uint32 GetChangeVersion() { return ChangeVersion(); }
+	static void NoteChange() { ++ChangeVersion(); }
+
+	/**
 	 * Every registered terminal in the exact 1 uu cell `cell`. Not a coincidence test since 1.1.4 (that is
 	 * FindCoincident); kept for callers that genuinely mean "this cell".
 	 *
@@ -149,4 +158,11 @@ private:
 	 * registry. Keeping both halves of the index in one object means they cannot disagree.
 	 */
 	TMap< TWeakObjectPtr< UACPRTerminalComponent >, FIntVector > mCellOf;
+
+private:
+	static uint32& ChangeVersion()
+	{
+		static uint32 version = 0;
+		return version;
+	}
 };
