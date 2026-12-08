@@ -205,12 +205,19 @@ void AACPRJunction::CaptureReplicatedState()
 	{
 		return;
 	}
+	const TArray< uint8 > before = mTerminalStateRep;
+	const bool powerBefore = mHasPowerRep;
 	mTerminalStateRep.SetNum( mTerminals.Num() );
 	for( int32 i = 0; i < mTerminals.Num(); ++i )
 	{
 		mTerminalStateRep[ i ] = static_cast< uint8 >( mTerminals[ i ] ? mTerminals[ i ]->GetTerminalState() : EACPRTerminalState::Open );
 	}
 	mHasPowerRep = mPower && mPower->HasPower();
+
+	if( before != mTerminalStateRep || powerBefore != mHasPowerRep )
+	{
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 void AACPRJunction::OnRep_TerminalState()
@@ -222,7 +229,11 @@ void AACPRJunction::OnRep_TerminalState()
 			mTerminals[ i ]->SetReplicatedState( static_cast< EACPRTerminalState >( mTerminalStateRep[ i ] ) );
 		}
 	}
-	RefreshIndicators();
+	// Before BeginPlay (the actor's first replication) BeginPlay draws the indicators.
+	if( HasActorBegunPlay() )
+	{
+		RefreshIndicators();
+	}
 }
 
 void AACPRJunction::OnTerminalStateChanged( int32 /*index*/ )

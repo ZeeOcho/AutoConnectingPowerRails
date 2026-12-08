@@ -354,13 +354,20 @@ private:
 	TArray< FACPRSavedCoupling > mSavedCouplings;
 
 	/**
-	 * A client's view. One byte per terminal (EACPRTerminalState) and the network's power, written by
-	 * the server from the same events that push the indicators, applied by OnRep. Vanilla's pattern: a
-	 * replicated cached bit on the buildable (FGBuildablePowerPole.h:110). Untested in multiplayer.
+	 * A client's view. One byte per terminal and the network's power, written by the server from the
+	 * same events that push the indicators, applied by OnRep. Vanilla's pattern: a replicated cached bit
+	 * on the buildable (FGBuildablePowerPole.h:110). The low bits are EACPRTerminalState; RepBridgedBit
+	 * says the terminal is coupled to a Junction, which a client cannot see (it has no partner pointer)
+	 * and which picks the collar's bridged mesh.
 	 */
 	UPROPERTY( ReplicatedUsing = OnRep_TerminalState )
 	TArray< uint8 > mTerminalStateRep;
 
 	UPROPERTY( ReplicatedUsing = OnRep_TerminalState )
 	bool mHasPowerRep = false;
+
+	static constexpr uint8 RepBridgedBit = 0x80;
+
+	/** The collar wants its bridged mesh: coupled to a host with more than two terminals (a Junction). */
+	bool IsCollarBridged( int32 index ) const;
 };

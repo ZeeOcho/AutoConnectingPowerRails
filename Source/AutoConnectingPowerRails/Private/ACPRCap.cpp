@@ -189,8 +189,14 @@ void AACPRCap::EndPlay( const EEndPlayReason::Type endPlayReason )
 
 void AACPRCap::SetHostTerminal( AActor* hostActor, uint8 terminalIndex )
 {
+	const bool changed = mHostActor != hostActor || mHostTerminalIndex != terminalIndex;
 	mHostActor = hostActor;
 	mHostTerminalIndex = terminalIndex;
+	if( changed )
+	{
+		// A re-seat after BeginPlay (a split host): clients fit the Cap from these fields.
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 UACPRTerminalComponent* AACPRCap::ResolveHostTerminal() const

@@ -181,9 +181,15 @@ void AACPROutlet::AddSavedCoupling( const FACPRSavedCoupling& coupling )
 
 void AACPROutlet::SetHost( EACPROutletHostMode mode, AActor* hostActor, uint8 terminalIndex )
 {
+	const bool changed = mHostMode != mode || mHostActor != hostActor || mHostTerminalIndex != terminalIndex;
 	mHostMode = mode;
 	mHostActor = hostActor;
 	mHostTerminalIndex = terminalIndex;
+	if( changed )
+	{
+		// A re-seat after BeginPlay (a split host): clients fit the Outlet from these fields.
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 UACPRTerminalComponent* AACPROutlet::ResolveHostTerminal() const
@@ -279,9 +285,16 @@ void AACPROutlet::CaptureReplicatedState()
 	{
 		return;
 	}
+	const TArray< uint8 > before = mTerminalStateRep;
+	const bool powerBefore = mHasPowerRep;
 	mTerminalStateRep.SetNum( 1 );
 	mTerminalStateRep[ 0 ] = static_cast< uint8 >( mMountInterface ? mMountInterface->GetTerminalState() : EACPRTerminalState::Open );
 	mHasPowerRep = mPowerConnection && mPowerConnection->HasPower();
+
+	if( before != mTerminalStateRep || powerBefore != mHasPowerRep )
+	{
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 void AACPROutlet::OnRep_TerminalState()
@@ -290,7 +303,11 @@ void AACPROutlet::OnRep_TerminalState()
 	{
 		mMountInterface->SetReplicatedState( static_cast< EACPRTerminalState >( mTerminalStateRep[ 0 ] ) );
 	}
-	RefreshIndicators();
+	// Before BeginPlay (the actor's first replication) BeginPlay draws the indicators.
+	if( HasActorBegunPlay() )
+	{
+		RefreshIndicators();
+	}
 }
 
 void AACPROutlet::OnRep_Host()

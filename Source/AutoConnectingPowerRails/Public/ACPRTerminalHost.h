@@ -374,6 +374,18 @@ private:
 	uint64 StartCycles;
 };
 
+/**
+ * §14, multiplayer: an authority-side replicated field changed. FactoryGame buildables may sit net-dormant
+ * between changes, and a dormant actor sends nothing, so a changed host state, host seat or link list
+ * would stay on every client's screen as it was when the actor last replicated. Flushing dormancy sends
+ * the change once and lets the actor go dormant again; ForceNetUpdate sends it this frame rather than
+ * at the actor's next scheduled update. No-op off the authority and before BeginPlay.
+ */
+struct AUTOCONNECTINGPOWERRAILS_API FACPRNet
+{
+	static void MarkDirty( AActor* actor );
+};
+
 struct AUTOCONNECTINGPOWERRAILS_API FACPRIndicators
 {
 	static void ConfigureProxy( class UFGColoredInstanceMeshProxy* proxy );
@@ -719,11 +731,11 @@ struct AUTOCONNECTINGPOWERRAILS_API FACPRCoupling
 	                            const TCHAR* stage, const TCHAR* blueprintState );
 
 	/**
-	 * How far apart two coupled terminals may drift in a save file and still be restored.
-	 *
-	 * Formation is exact — §6.1 compares 1 uu cells for equality and nothing here changes that. This
-	 * tolerance only decides whether a coupling that WAS exact is still recognisably the same pair after
-	 * a save round-trip, so it errs large: 2 uu against a 100 uu lane pitch cannot confuse two pairs.
+	 * How far a coupled pair may drift in a save file beyond §6.1's own coincidence tolerance and still be
+	 * restored. Since 1.1.4 formation accepts up to ACPRSpec::CoincidenceNormalTolerance along the normal
+	 * and CoincidenceLateralTolerance across it, so the restore accepts those plus this margin on each
+	 * half: a Coupling that formed is still recognisably the same pair after a save round-trip, and
+	 * 7 uu against a 100 uu lane pitch cannot confuse two pairs.
 	 */
 	static constexpr double RepairCoincidenceTolerance = 2.0;
 

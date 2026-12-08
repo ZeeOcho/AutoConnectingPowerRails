@@ -114,7 +114,17 @@ void AACPRWirelessOutlet::BeginPlay()
 	// §16.2's one-space rule is the subsystem's: an outlet inside a Blueprint Designer registers
 	// like any other and links the machines of that Designer only; the hidden edges it makes there
 	// are saved on both ends, so the blueprint carries them and a placed copy adopts them below.
-	if( HasAuthority() )
+	if( !HasAuthority() )
+	{
+		// §14: a client files the outlet too — its machine and outlet previews look outlets up in the
+		// index — and links nothing (UACPRWirelessLinkSubsystem::CanLink).
+		if( UACPRWirelessLinkSubsystem* links = UACPRWirelessLinkSubsystem::Get( this ) )
+		{
+			links->RegisterOutlet( this );
+			mRegistered = true;
+		}
+	}
+	else
 	{
 		if( UACPRWirelessLinkSubsystem* links = UACPRWirelessLinkSubsystem::Get( this ) )
 		{
@@ -457,8 +467,12 @@ void AACPRWirelessOutlet::CaptureLinkEnds()
 {
 	if( !HasAuthority() )
 	{
+		// A client draws what the authority replicated. Its OnRep may have arrived before BeginPlay gave
+		// the instance components their meshes, so draw again now.
+		RebuildLines();
 		return;
 	}
+	const int32 targetsBefore = mLinkTargets.Num();
 	mLinkTargets.Reset();
 	for( int32 i = mLinks.Num() - 1; i >= 0; --i )
 	{
@@ -500,6 +514,12 @@ void AACPRWirelessOutlet::CaptureLinkEnds()
 					*mesh->GetComponentTransform().InverseTransformPosition( target.Point ).ToString() );
 			}
 		}
+	}
+	// Any change to the list (a link made, released or refitted) is a change clients must draw. The
+	// count alone does not say whether a target moved, so every capture after BeginPlay is sent.
+	if( targetsBefore > 0 || mLinkTargets.Num() > 0 )
+	{
+		FACPRNet::MarkDirty( this );
 	}
 	RebuildLines();
 }

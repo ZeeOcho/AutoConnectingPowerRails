@@ -639,14 +639,30 @@ void UACPRWirelessLinkSubsystem::UnregisterOutlet( AACPRWirelessOutlet* outlet )
 	}
 }
 
-/** Deterministic order: nearer first, then by name, so two outlets at one distance agree on every load. */
+bool UACPRWirelessLinkSubsystem::CanLink() const
+{
+	const UWorld* world = GetWorld();
+	return world && world->GetNetMode() != NM_Client;
+}
+
+/**
+ * Deterministic order: nearer first, then by where the outlet stands. A strict weak ordering (exact
+ * distances, then the origin's X, Y, Z), so a sort over it is well defined; and positions rather than
+ * names, because a replicated actor's name on a client is not the server's — a client's preview and
+ * the server's choice must rank two outlets at one distance the same way. Saved positions are what
+ * every load reads back, so a load agrees with the session that saved it.
+ */
 static bool ACPRPrecedes( const AACPRWirelessOutlet* a, double distA, const AACPRWirelessOutlet* b, double distB )
 {
-	if( !FMath::IsNearlyEqual( distA, distB, 0.5 ) )
+	if( distA != distB )
 	{
 		return distA < distB;
 	}
-	return a->GetName() < b->GetName();
+	const FVector pa = a->GetLinkOrigin();
+	const FVector pb = b->GetLinkOrigin();
+	if( pa.X != pb.X ) { return pa.X < pb.X; }
+	if( pa.Y != pb.Y ) { return pa.Y < pb.Y; }
+	return pa.Z < pb.Z;
 }
 
 void UACPRWirelessLinkSubsystem::FindOutletsReaching( const FVector& point, const AFGBuildableBlueprintDesigner* space,
@@ -751,6 +767,10 @@ void UACPRWirelessLinkSubsystem::Unwatch( UFGPowerConnectionComponent* connectio
 
 void UACPRWirelessLinkSubsystem::HandleConnectionChanged( UFGCircuitConnectionComponent* changed )
 {
+	if( !CanLink() )
+	{
+		return;
+	}
 	// OnConnectionChanged fires for wires and may fire for hidden edges — our own links included.
 	// Only a change in the LIVE wire count is a §16.4 event; everything else returns here, which is
 	// also what keeps a Link made inside this handler from re-entering it.
@@ -792,6 +812,10 @@ AACPRWirelessOutlet* UACPRWirelessLinkSubsystem::ChooseOutletFor( const UFGPower
 
 void UACPRWirelessLinkSubsystem::ConsiderConnection( UFGPowerConnectionComponent* connection, const TCHAR* why )
 {
+	if( !CanLink() )
+	{
+		return;
+	}
 	if( !IsCandidateConnection( connection ) )
 	{
 		return;
@@ -857,6 +881,11 @@ void UACPRWirelessLinkSubsystem::CollectConnections( AFGBuildable* factory, TArr
 
 void UACPRWirelessLinkSubsystem::BuildableArrived( AFGBuildable* buildable, const TCHAR* why )
 {
+	if( !CanLink() )
+	{
+		++mWorldVersion;
+		return;
+	}
 	if( !IsValid( buildable ) || buildable->IsA< AACPRWirelessOutlet >() )
 	{
 		return;
@@ -889,6 +918,10 @@ void UACPRWirelessLinkSubsystem::BuildableArrived( AFGBuildable* buildable, cons
 
 void UACPRWirelessLinkSubsystem::ObstacleArrived( const FBox& bounds, const TCHAR* why )
 {
+	if( !CanLink() )
+	{
+		return;
+	}
 	// Only outlets whose range reaches the box are asked, and each re-traces only the links that
 	// pass through it.
 	if( !bounds.IsValid || mOutletAt.Num() == 0 )
@@ -910,6 +943,10 @@ void UACPRWirelessLinkSubsystem::ObstacleArrived( const FBox& bounds, const TCHA
 
 void UACPRWirelessLinkSubsystem::ObstacleLeaving( const FBox& bounds, const TCHAR* why )
 {
+	if( !CanLink() )
+	{
+		return;
+	}
 	if( !bounds.IsValid || mOutletAt.Num() == 0 )
 	{
 		return;
@@ -929,6 +966,11 @@ void UACPRWirelessLinkSubsystem::HandleBuildableAdded( AFGBuildable* buildable )
 
 void UACPRWirelessLinkSubsystem::HandleBuildableRemoved( AFGBuildable* buildable )
 {
+	if( !CanLink() )
+	{
+		++mWorldVersion;
+		return;
+	}
 	if( !IsValid( buildable ) || buildable->IsA< AACPRWirelessOutlet >() )
 	{
 		return;
@@ -992,6 +1034,11 @@ FBox UACPRWirelessLinkSubsystem::LightweightBounds( TSubclassOf< AFGBuildable > 
 
 void UACPRWirelessLinkSubsystem::LightweightArrived( TSubclassOf< AFGBuildable > buildableClass, const FTransform& at )
 {
+	if( !CanLink() )
+	{
+		++mWorldVersion;
+		return;
+	}
 	if( mOutletAt.Num() == 0 )
 	{
 		return;
@@ -1009,6 +1056,11 @@ void UACPRWirelessLinkSubsystem::LightweightArrived( TSubclassOf< AFGBuildable >
 
 void UACPRWirelessLinkSubsystem::WireDismantling( const AFGBuildableWire* wire )
 {
+	if( !CanLink() )
+	{
+		++mWorldVersion;
+		return;
+	}
 	if( !IsValid( wire ) || mOutletAt.Num() == 0 )
 	{
 		return;
@@ -1040,6 +1092,11 @@ void UACPRWirelessLinkSubsystem::WireDismantling( const AFGBuildableWire* wire )
 
 void UACPRWirelessLinkSubsystem::LightweightLeaving( TSubclassOf< AFGBuildable > buildableClass, const FTransform& at )
 {
+	if( !CanLink() )
+	{
+		++mWorldVersion;
+		return;
+	}
 	if( mOutletAt.Num() == 0 )
 	{
 		return;
@@ -1252,6 +1309,10 @@ void UACPRWirelessLinkSubsystem::RetestLinks( AACPRWirelessOutlet* outlet, const
 
 void UACPRWirelessLinkSubsystem::ReevaluateAll( const TCHAR* why )
 {
+	if( !CanLink() )
+	{
+		return;
+	}
 	TArray< AACPRWirelessOutlet* > outlets;
 	for( const TPair< TWeakObjectPtr< AACPRWirelessOutlet >, FVector >& pair : mOutletAt )
 	{
