@@ -78,6 +78,8 @@ static constexpr double ACPRRayParallel = 1e-3;
  * The Rail recipe's asset path, from Scripts/acpr_buildables.py (RECIPE_DIR + "/Recipe_PowerRail"). Only the
  * FALLBACK — a blueprint containing any Rail hands over the recipe that Rail was built with.
  */
+const TCHAR* FACPRBlueprintTerminalManager::BridgeChildNamePrefix = TEXT( "ACPRBridge_" );
+
 static const TCHAR* ACPRRailRecipePath = TEXT( "/AutoConnectingPowerRails/Recipes/Recipe_PowerRail.Recipe_PowerRail_C" );
 
 /** §11 / §10.4: occlusion disc radius, "face width - 0.1 m" halved. */
@@ -1363,9 +1365,13 @@ void FACPRBlueprintTerminalManager::EvaluateAll( const TCHAR* why, bool force, b
 	const FVector location = mBodyToWorld.GetLocation();
 	const FQuat rotation = mBodyToWorld.GetRotation();
 
+	// ...or when the world's terminals changed under a still preview (a Rail built, dismantled or
+	// coupled next to it — in multiplayer, by another player).
+	const uint32 worldVersion = UACPRTerminalRegistry::GetChangeVersion();
 	if( !force && mHasEvaluated &&
 		location.Equals( mLastEvaluatedLocation, 0.1 ) &&
-		rotation.Equals( mLastEvaluatedRotation, 1e-4 ) )
+		rotation.Equals( mLastEvaluatedRotation, 1e-4 ) &&
+		worldVersion == mLastEvaluatedWorldVersion )
 	{
 		return;
 	}
@@ -1373,6 +1379,7 @@ void FACPRBlueprintTerminalManager::EvaluateAll( const TCHAR* why, bool force, b
 	mHasEvaluated = true;
 	mLastEvaluatedLocation = location;
 	mLastEvaluatedRotation = rotation;
+	mLastEvaluatedWorldVersion = worldVersion;
 	++mEvaluationCount;
 	++mEvaluationsBy.FindOrAdd( FString( why ) );
 
@@ -1590,7 +1597,7 @@ AACPRRailHologram* FACPRBlueprintTerminalManager::EnsureBridge( int32 index, FSt
 	// Conveyor Auto-Connect found that AFGHologram's child-name lookup is not released synchronously when a
 	// child is destroyed, and a respawn under the same name trips AddChild's duplicate-name assertion. So
 	// nothing here is ever destroyed; it is disabled.
-	const FName childName( *FString::Printf( TEXT( "ACPRBridge_%d" ), index ) );
+	const FName childName( *FString::Printf( TEXT( "%s%d" ), BridgeChildNamePrefix, index ) );
 
 	AFGHologram* child = parent->FindChildHologramByName( childName );
 	const bool reused = child != nullptr;
@@ -2131,6 +2138,18 @@ void FACPRBlueprintTerminalManager::Construct( TArray< AFGBuildable* >& out_Cons
 	int32 refused = 0;
 	int32 unlatchedShown = 0;
 	int32 direct = 0;
+	int32 rebuiltHere = 0;
+
+	// §14: what a client's latches already claim, so a server-side rediscovery below never takes the
+	// same OB terminal twice.
+	TSet< const UACPRTerminalComponent* > claimed;
+	for( const FState& state : mStates )
+	{
+		if( state.Latched && state.LatchedTarget.IsValid() )
+		{
+			claimed.Add( state.LatchedTarget.Get() );
+		}
+	}
 
 	for( int32 i = 0; i < mStates.Num(); ++i )
 	{
@@ -2187,6 +2206,17 @@ void FACPRBlueprintTerminalManager::Construct( TArray< AFGBuildable* >& out_Cons
 				continue;
 			}
 			placedFrame = previewFrame;
+		}
+
+		// §14: a server-side manager whose deserialization could not place this state (no preview frame
+		// here, or no target resolved) rebuilds it now from the placed frame — target and bridge child.
+		if( mFromConstructMessage && ( !state.Bridge.IsValid() || !state.LatchedTarget.IsValid() ) )
+		{
+			if( !RebuildLatchedState( i, placedFrame, true, claimed ) )
+			{
+				continue;
+			}
+			++rebuiltHere;
 		}
 
 		// §10.6: "The server revalidates the exact latched identities and geometry." Same target, the placed
@@ -2363,11 +2393,11 @@ void FACPRBlueprintTerminalManager::Construct( TArray< AFGBuildable* >& out_Cons
 
 	ACPR_LOG( Display, BP,
 		TEXT( "%s Construct | at %s rot=%s | candidates=%d built=%d refused=%d direct=%d "
-		      "shownNotLatched=%d | remapped=%d updates=%d clicks=%d" ),
+		      "shownNotLatched=%d | remapped=%d updates=%d clicks=%d | fromClientMessage=%d rebuiltAtConstruct=%d" ),
 		*mHologramName, *location.ToString(),
 		hologram ? *hologram->GetActorRotation().ToString() : TEXT( "-" ),
 		mStates.Num(), built, refused, direct, unlatchedShown,
-		mRemapCount, mUpdateCount, mSnapQueryCount );
+		mRemapCount, mUpdateCount, mSnapQueryCount, mFromConstructMessage ? 1 : 0, rebuiltHere );
 }
 
 void FACPRBlueprintTerminalManager::RunBridgeAudit( const FBridgeAudit& audit )
@@ -2434,81 +2464,188 @@ void FACPRBlueprintTerminalManager::RunBridgeAudit( const FBridgeAudit& audit )
 
 void FACPRBlueprintTerminalManager::SerializeConstructMessage( FArchive& ar, FNetConstructionID /*id*/ )
 {
-	// Multiplayer, untested. A client's blueprint hologram is serialized to the server, which constructs
-	// from its own hologram and its own managers — so the latched picture has to travel, or the server
-	// builds the blueprint with no bridges. What travels per latched state: which BP terminal, the latched
-	// target component (an object reference the archive resolves through the net package map), and the
-	// length. The server side rebuilds mStates from it in PostConstructMessageDeserialization; Construct
-	// then revalidates everything against the placed geometry, as for a local placement. Symmetric: the
-	// same code writes and reads.
-	int32 count = 0;
+	// §14, a client's placement. The server builds from its own blueprint hologram and its own manager,
+	// so what the click latched has to travel — and as little of it as possible: vanilla drops a message
+	// over MaxConstructMessageBytes without a word (VCAC's 1.1.0 finding), and the blueprint's own
+	// buildables already fill much of it. One latch bit per state, then the latched OB terminal of each
+	// latched state as a net reference. Lengths and bridges are the server's to derive; the bridge child
+	// holograms are stripped from the parent's message by the module's hook. Symmetric: the same code
+	// writes and reads, and a reader that cannot use what it reads still reads all of it.
+	uint8 format = ConstructMessageFormat;
+	ar << format;
+	if( ar.IsLoading() && format != ConstructMessageFormat )
+	{
+		ACPR_LOG( Error, BP,
+			TEXT( "%s construct message format %d, this build reads %d - client and server run different "
+			      "Power Rails versions; the placement builds no bridges" ),
+			*mHologramName, format, ConstructMessageFormat );
+		ar.SetError();
+		return;
+	}
+
+	int32 count = mStates.Num();
+	ar << count;
+	if( count < 0 || count > MaxConstructMessageBytes * 8 )
+	{
+		ACPR_LOG( Error, BP, TEXT( "%s construct message has an invalid state count %d; no bridges" ),
+			*mHologramName, count );
+		ar.SetError();
+		return;
+	}
+
+	const bool matches = count == mStates.Num();
+	if( ar.IsLoading() && !matches )
+	{
+		ACPR_LOG( Error, BP,
+			TEXT( "%s construct message has %d boundary states, this blueprint has %d - no bridges" ),
+			*mHologramName, count, mStates.Num() );
+	}
+
+	TArray< uint8 > bits;
+	bits.SetNumZeroed( ( count + 7 ) / 8 );
 	if( ar.IsSaving() )
 	{
-		for( const FState& state : mStates )
+		for( int32 i = 0; i < count; ++i )
 		{
-			count += ( state.Latched && state.LatchedTarget.IsValid() ) ? 1 : 0;
+			if( mStates[ i ].Latched && mStates[ i ].LatchedTarget.IsValid() )
+			{
+				bits[ i / 8 ] |= static_cast< uint8 >( 1u << ( i % 8 ) );
+			}
 		}
 	}
-	ar << count;
-
-	if( ar.IsSaving() )
+	for( uint8& byte : bits )
 	{
-		for( const FState& state : mStates )
+		ar << byte;
+	}
+
+	int32 latched = 0;
+	int32 resolved = 0;
+	for( int32 i = 0; i < count; ++i )
+	{
+		if( ( bits[ i / 8 ] & ( 1u << ( i % 8 ) ) ) == 0 )
 		{
-			if( !( state.Latched && state.LatchedTarget.IsValid() ) )
-			{
-				continue;
-			}
-			int32 terminal = state.Terminal;
-			UObject* target = state.LatchedTarget.Get();
-			double length = state.Length;
-			ar << terminal;
-			ar << target;
-			ar << length;
+			continue;
 		}
+		++latched;
+
+		UObject* target = ar.IsSaving() ? static_cast< UObject* >( mStates[ i ].LatchedTarget.Get() ) : nullptr;
+		ar << target;
+
+		if( ar.IsLoading() && matches )
+		{
+			// The client's latch. The target may not resolve here (a net reference the server cannot map):
+			// then PostConstructMessageDeserialization finds it again from the server's own world.
+			FState& state = mStates[ i ];
+			state.Latched = true;
+			state.LatchedTarget = Cast< UACPRTerminalComponent >( target );
+			resolved += state.LatchedTarget.IsValid() ? 1 : 0;
+		}
+	}
+
+	if( ar.IsLoading() )
+	{
+		mFromConstructMessage = matches;
+		ACPR_LOG( Display, BP,
+			TEXT( "%s construct message read | states=%d latched=%d targets resolved=%d" ),
+			*mHologramName, count, latched, resolved );
 	}
 	else
 	{
-		mDeserializedLatches.Reset();
-		for( int32 i = 0; i < count; ++i )
-		{
-			FDeserializedLatch latch;
-			UObject* target = nullptr;
-			ar << latch.Terminal;
-			ar << target;
-			ar << latch.Length;
-			latch.Target = Cast< UACPRTerminalComponent >( target );
-			mDeserializedLatches.Add( latch );
-		}
+		ACPR_LOG( Verbose, BP,
+			TEXT( "%s construct message written | states=%d latched=%d" ), *mHologramName, count, latched );
 	}
+}
+
+bool FACPRBlueprintTerminalManager::RebuildLatchedState( int32 index, const FTerminalFrame& frame, bool placed,
+                                                         TSet< const UACPRTerminalComponent* >& claimed )
+{
+	FState& state = mStates[ index ];
+
+	if( !state.LatchedTarget.IsValid() )
+	{
+		// The client's reference did not resolve: §10.4 again, here. The server's world is the client's,
+		// so the first hit is the same terminal; a verdict that is not a buildable bridge to an unclaimed
+		// target releases the latch rather than refusing the whole placement.
+		state.Latched = false;
+		Discover( state, frame, placed );
+		UACPRTerminalComponent* found = state.Target.Get();
+		if( state.Kind == EVerdict::Direct )
+		{
+			LogStateLine( index, state, TEXT( "server: latched pair is coincident here - no Rail" ), true );
+			return false;
+		}
+		if( state.Kind != EVerdict::Bridge || !found || claimed.Contains( found ) )
+		{
+			ACPR_LOG( Warning, BP,
+				TEXT( "%s server #%d: the client latched a bridge, this world finds none to build (%s) - released" ),
+				*mHologramName, index, *DescribeVerdict( state ) );
+			DisableBridge( state );
+			return false;
+		}
+		state.Latched = true;
+		state.LatchedTarget = found;
+	}
+
+	claimed.Add( state.LatchedTarget.Get() );
+	FollowLatched( state, frame, placed );
+
+	bool playSnap = false;
+	UpdateBridge( index, state, frame, playSnap );
+	return true;
 }
 
 void FACPRBlueprintTerminalManager::PostConstructMessageDeserialization()
 {
-	// The server's manager: latch what the client latched, on the states Initialize built here. Untested.
-	int32 applied = 0;
-	for( const FDeserializedLatch& latch : mDeserializedLatches )
+	// The server's manager, built by Initialize from the same blueprint the client placed: latch what the
+	// client latched, put each bridge where the client saw it and enable it, so the server prices the
+	// placement with its bridges exactly as the client did. Construct then revalidates every one against
+	// the placed geometry, as for a local placement. A state whose preview frame is not available here
+	// is left latched for Construct, which rebuilds it from the placed frame.
+	if( !mFromConstructMessage )
 	{
-		for( FState& state : mStates )
+		return;
+	}
+
+	// Every target the client's references name is taken before any rediscovery runs.
+	TSet< const UACPRTerminalComponent* > claimed;
+	for( const FState& state : mStates )
+	{
+		if( state.Latched && state.LatchedTarget.IsValid() )
 		{
-			if( state.Terminal != latch.Terminal )
-			{
-				continue;
-			}
-			state.Latched = true;
-			state.LatchedTarget = latch.Target;
-			state.Target = latch.Target;
-			state.Length = latch.Length;
-			state.Kind = EVerdict::Bridge;
-			state.Reason = EReason::LatchedValid;
-			++applied;
+			claimed.Add( state.LatchedTarget.Get() );
+		}
+	}
+
+	int32 latched = 0, rebuilt = 0, deferred = 0, released = 0;
+	for( int32 i = 0; i < mStates.Num(); ++i )
+	{
+		FState& state = mStates[ i ];
+		if( !state.Latched )
+		{
+			continue;
+		}
+		++latched;
+
+		FTerminalFrame frame;
+		if( !ComputeFrame( mBPTerminals[ state.Terminal ], false, frame ) )
+		{
+			++deferred;
+			continue;
+		}
+
+		if( RebuildLatchedState( i, frame, false, claimed ) )
+		{
+			++rebuilt;
+		}
+		else
+		{
+			++released;
 		}
 	}
 
 	ACPR_LOG( Display, BP,
-		TEXT( "%s construct message deserialized | latches=%d applied=%d states=%d (multiplayer path, untested)" ),
-		*mHologramName, mDeserializedLatches.Num(), applied, mStates.Num() );
-	mDeserializedLatches.Reset();
+		TEXT( "%s server rebuilt the client's latches | latched=%d rebuilt=%d deferred to Construct=%d released=%d" ),
+		*mHologramName, latched, rebuilt, deferred, released );
 }
 
 void FACPRBlueprintTerminalManager::ResetAutomaticConnections()

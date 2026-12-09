@@ -157,25 +157,61 @@ void AACPRRail::CaptureReplicatedState()
 	{
 		return;
 	}
+	const TArray< uint8 > before = mTerminalStateRep;
+	const bool powerBefore = mHasPowerRep;
+
 	mTerminalStateRep.SetNum( 2 );
-	mTerminalStateRep[ 0 ] = static_cast< uint8 >( mTerminalA ? mTerminalA->GetTerminalState() : EACPRTerminalState::Open );
-	mTerminalStateRep[ 1 ] = static_cast< uint8 >( mTerminalB ? mTerminalB->GetTerminalState() : EACPRTerminalState::Open );
+	const UACPRTerminalComponent* terminals[ 2 ] = { mTerminalA, mTerminalB };
+	for( int32 i = 0; i < 2; ++i )
+	{
+		uint8 value = static_cast< uint8 >( terminals[ i ] ? terminals[ i ]->GetTerminalState() : EACPRTerminalState::Open );
+		if( IsCollarBridged( i ) )
+		{
+			value |= RepBridgedBit;
+		}
+		mTerminalStateRep[ i ] = value;
+	}
 	mHasPowerRep = mPower && mPower->HasPower();
+
+	if( before != mTerminalStateRep || powerBefore != mHasPowerRep )
+	{
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 void AACPRRail::OnRep_TerminalState()
 {
 	// The client's event: the host's state arrived. Feed the terminals (their GetTerminalState reads
-	// this on a client) and push once.
+	// this on a client) and push once. Before BeginPlay (the actor's first replication) only the
+	// terminals are fed: BeginPlay draws the collars and indicators from them.
 	UACPRTerminalComponent* terminals[ 2 ] = { mTerminalA, mTerminalB };
 	for( int32 i = 0; i < 2 && i < mTerminalStateRep.Num(); ++i )
 	{
 		if( terminals[ i ] )
 		{
-			terminals[ i ]->SetReplicatedState( static_cast< EACPRTerminalState >( mTerminalStateRep[ i ] ) );
+			terminals[ i ]->SetReplicatedState( static_cast< EACPRTerminalState >( mTerminalStateRep[ i ] & ~RepBridgedBit ) );
 		}
 	}
-	RefreshIndicators();
+	if( HasActorBegunPlay() )
+	{
+		// The bridged bit can change while the state stays Coupled (a Junction inserted at a coupled
+		// end), and SetReplicatedState only notifies on a state change.
+		UpdateCollarMesh( 0 );
+		UpdateCollarMesh( 1 );
+		RefreshIndicators();
+	}
+}
+
+bool AACPRRail::IsCollarBridged( int32 index ) const
+{
+	if( !HasAuthority() )
+	{
+		return mTerminalStateRep.IsValidIndex( index ) && ( mTerminalStateRep[ index ] & RepBridgedBit ) != 0;
+	}
+	const UACPRTerminalComponent* terminal = ( index == 0 ) ? mTerminalA.Get() : ( index == 1 ) ? mTerminalB.Get() : nullptr;
+	const UACPRTerminalComponent* other = terminal ? terminal->GetCoupledTo() : nullptr;
+	const IACPRTerminalHost* partner = other ? Cast< IACPRTerminalHost >( other->GetOwner() ) : nullptr;
+	return partner && partner->GetTerminalCount() > 2;
 }
 
 void AACPRRail::OnTerminalStateChanged( int32 index )
@@ -807,9 +843,8 @@ bool AACPRRail::UpdateCollarMesh( int32 index )
 		return false;
 	}
 
-	const UACPRTerminalComponent* other = terminal->GetCoupledTo();
-	const IACPRTerminalHost* partner = other ? Cast< IACPRTerminalHost >( other->GetOwner() ) : nullptr;
-	const bool bridged = partner && partner->GetTerminalCount() > 2;
+	// The authority reads its partner; a client reads the bit the authority replicated (it has no partner).
+	const bool bridged = IsCollarBridged( index );
 
 	UStaticMesh* wanted = bridged ? mTerminalBridgedMeshAsset.LoadSynchronous() : mTerminalMeshAsset.LoadSynchronous();
 	if( !wanted || collar->GetStaticMesh() == wanted )

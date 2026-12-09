@@ -20,7 +20,9 @@ There is no manual editor step anywhere in the pipeline.
    the Starter Project's placeholders are not enough.
 3. Build **Development Editor** in Visual Studio (or let Alpakit build).
 4. Open the project and run **Alpakit Release** on the mod. The result is the multi-target
-   zip ficsit.app takes.
+   zip ficsit.app takes. The targets are committed in `Config/Alpakit.ini` (Windows,
+   WindowsServer, LinuxServer); the two server targets need the Starter Project's server build
+   prerequisites (and, for LinuxServer, the clang cross-compile toolchain) installed.
 
 ## Regenerating the content
 

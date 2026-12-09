@@ -10,6 +10,9 @@
 #include "Buildables/FGBuildable.h"
 #include "Buildables/FGBuildableBlueprintDesigner.h"
 #include "Buildables/FGBuildableWire.h"
+#include "Equipment/FGBuildGunBuild.h"
+#include "FGConstructionMessageInterface.h"
+#include "FGRecipe.h"
 #include "FGBuildableSubsystem.h"
 #include "FGLightweightBuildableSubsystem.h"
 #include "HAL/IConsoleManager.h"
@@ -20,6 +23,12 @@
 #include "Patching/NativeHookManager.h"
 
 DEFINE_LOG_CATEGORY( LogAutoConnectingPowerRails );
+
+namespace
+{
+	// Spelled without a comma so it can appear inside a hook macro argument.
+	using FACPRChildHologramMap = TMap< FName, TObjectPtr< AFGHologram > >;
+}
 
 // Set by AutoConnectingPowerRails.Build.cs from the Starter Project's Source/FactoryGame/currentVersion.txt.
 #ifndef ACPR_HEADERS_CL
@@ -109,9 +118,73 @@ void FAutoConnectingPowerRailsModule::StartupModule()
 			}
 		} );
 
+	// §14: leave the bridge child holograms out of the blueprint's construct message. Each is a whole
+	// child hologram, and a blueprint with many boundary terminals keeps one per candidate it ever showed,
+	// so they could push a client's placement request past the size the game delivers — and the game
+	// drops a larger request silently. The server's manager rebuilds the bridges from its latch bits
+	// (FACPRBlueprintTerminalManager::PostConstructMessageDeserialization). Vertical Conveyor
+	// Auto-Connect 1.1.0's hook, which ships this exact route.
+	mBlueprintSerializeConstructMessageHook = SUBSCRIBE_METHOD_VIRTUAL(
+		AFGBlueprintHologram::SerializeConstructMessage,
+		GetMutableDefault< AFGBlueprintHologram >(),
+		[]( auto& scope, AFGBlueprintHologram* interfaceThis, FArchive& archive, FNetConstructionID id )
+		{
+			// The hooked body overrides an IFGConstructionMessageInterface function, so SML passes that
+			// interface sub-object as `this`, not the hologram. Convert it back; the void* step keeps
+			// clang (-Wreinterpret-base-class, the Linux server build) quiet.
+			AFGBlueprintHologram* hologram = static_cast< AFGBlueprintHologram* >(
+				static_cast< IFGConstructionMessageInterface* >( static_cast< void* >( interfaceThis ) ) );
+			if( !IsValid( hologram ) || !archive.IsSaving() )
+			{
+				return;
+			}
+
+			const FString prefix = FACPRBlueprintTerminalManager::BridgeChildNamePrefix;
+			const TArray< TObjectPtr< AFGHologram > > children = hologram->mChildren;
+			const FACPRChildHologramMap childrenByName = hologram->mChildrenNameLookupMap;
+			int32 hidden = 0;
+			for( auto it = hologram->mChildrenNameLookupMap.CreateIterator(); it; ++it )
+			{
+				if( it.Key().ToString().StartsWith( prefix, ESearchCase::CaseSensitive ) )
+				{
+					hologram->mChildren.Remove( it.Value() );
+					it.RemoveCurrent();
+					++hidden;
+				}
+			}
+
+			scope( interfaceThis, archive, id );
+
+			if( hidden > 0 )
+			{
+				hologram->mChildren = children;
+				hologram->mChildrenNameLookupMap = childrenByName;
+				ACPR_LOG( Verbose, BP, TEXT( "%s construct message: %d bridge child hologram(s) left out" ),
+					*hologram->GetName(), hidden );
+			}
+		} );
+
+	// The game drops a placement request over the replicated array limit without any message. Say so,
+	// on the client that sends it, so "the blueprint would not place" has a line to point at.
+	mConstructHologramRequestHook = SUBSCRIBE_METHOD(
+		UFGBuildGunStateBuild::Server_ConstructHologram,
+		[]( auto& /*scope*/, UFGBuildGunStateBuild* /*state*/, FNetConstructionID /*id*/, FConstructHologramMessage message )
+		{
+			constexpr int32 maxBytes = FACPRBlueprintTerminalManager::MaxConstructMessageBytes;
+			if( message.SerializedHologramData.Num() > maxBytes )
+			{
+				ACPR_LOG( Error, BP,
+					TEXT( "placement request for %s is %d bytes (%lld bits), over the %d byte limit; the game will drop it" ),
+					*GetNameSafe( message.Recipe.Get() ), message.SerializedHologramData.Num(),
+					static_cast< int64 >( message.NumBits ), maxBytes );
+			}
+		} );
+
 	ACPR_LOG( Display, BP,
-		TEXT( "hooks installed | before AFGBlueprintHologram::BeginPlay valid=%d | after OnBuildModeChanged valid=%d" ),
-		mBlueprintBeginPlayHook.IsValid() ? 1 : 0, mBlueprintBuildModeHook.IsValid() ? 1 : 0 );
+		TEXT( "hooks installed | before AFGBlueprintHologram::BeginPlay valid=%d | after OnBuildModeChanged valid=%d | "
+		      "SerializeConstructMessage valid=%d | Server_ConstructHologram valid=%d" ),
+		mBlueprintBeginPlayHook.IsValid() ? 1 : 0, mBlueprintBuildModeHook.IsValid() ? 1 : 0,
+		mBlueprintSerializeConstructMessageHook.IsValid() ? 1 : 0, mConstructHologramRequestHook.IsValid() ? 1 : 0 );
 
 	// §16.4's four events without a broadcast, and §16.5's preview on vanilla holograms. Each
 	// handler hands the fact to the world's link subsystem and nothing else; the subsystem's header
@@ -228,6 +301,16 @@ void FAutoConnectingPowerRailsModule::ShutdownModule()
 	{
 		UNSUBSCRIBE_METHOD( AFGBlueprintHologram::OnBuildModeChanged, mBlueprintBuildModeHook );
 		mBlueprintBuildModeHook.Reset();
+	}
+	if( mBlueprintSerializeConstructMessageHook.IsValid() )
+	{
+		UNSUBSCRIBE_METHOD( AFGBlueprintHologram::SerializeConstructMessage, mBlueprintSerializeConstructMessageHook );
+		mBlueprintSerializeConstructMessageHook.Reset();
+	}
+	if( mConstructHologramRequestHook.IsValid() )
+	{
+		UNSUBSCRIBE_METHOD( UFGBuildGunStateBuild::Server_ConstructHologram, mConstructHologramRequestHook );
+		mConstructHologramRequestHook.Reset();
 	}
 	FACPRWireAutoOutlet::Uninstall();
 	FACPRShopGate::Uninstall();

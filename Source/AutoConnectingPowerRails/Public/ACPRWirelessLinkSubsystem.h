@@ -242,6 +242,14 @@ public:
 	uint32 GetWorldVersion() const { return mWorldVersion; }
 
 private:
+	/**
+	 * §14: links are the authority's. A client keeps the outlet index (its previews read it) but makes and
+	 * breaks no link and re-tests nothing; it bumps the world version on the same events, so a preview
+	 * still re-asks after a change, and draws the links the server replicates (AACPRWirelessOutlet::
+	 * mLinkTargets).
+	 */
+	bool CanLink() const;
+
 	UFUNCTION()
 	void HandleBuildableAdded( AFGBuildable* buildable );
 	UFUNCTION()

@@ -955,9 +955,12 @@ void FACPRCouplingCue::Request( UWorld* world, const FVector& location, const FV
 		return;
 	}
 
-	// A game world with a player: the blueprint preview world has none, and a cue there would play into
-	// a world nobody is standing in.
-	if( !world || !world->IsGameWorld() || !world->GetFirstPlayerController() )
+	// A game world with a LOCAL player: the blueprint preview world has none, and a cue there would play
+	// into a world nobody is standing in. A dedicated server has player controllers — its remote
+	// players' — and no one to hear anything; its clients play their own cue from the replicated state
+	// (UACPRTerminalComponent::SetReplicatedState).
+	if( !world || !world->IsGameWorld() || world->GetNetMode() == NM_DedicatedServer ||
+		!world->GetFirstLocalPlayerFromController() )
 	{
 		return;
 	}
@@ -972,6 +975,16 @@ void FACPRCouplingCue::Request( UWorld* world, const FVector& location, const FV
 	{
 		batch = ACPRCue::FBatch();
 		batch.World = world;
+	}
+
+	// Both halves of one Coupling can ask (a client sees each terminal turn Coupled on its own): one
+	// spark per point.
+	for( const FVector& point : batch.Points )
+	{
+		if( FVector::DistSquared( point, location ) < 25.0 * 25.0 )
+		{
+			return;
+		}
 	}
 
 	batch.Points.Add( location );

@@ -1515,6 +1515,19 @@ void FACPRCoupling::RestoreSaved( AActor* actor, IACPRTerminalHost* host )
 
 		const AFGBuildableBlueprintDesigner* theirSpace = FACPRSpace::OfActor( otherActor );
 		const double distance = ( haveOurs && haveTheirs ) ? FVector::Dist( ourLocation, theirLocation ) : -1.0;
+
+		// Since 1.1.4 a Coupling forms anywhere inside §6.1's coincidence tolerance (up to 5 uu along the
+		// normal and 5 uu across it), not only at one exact point. The restore must keep every pair that
+		// formation can make, plus the save file's float noise on top; a flat 2 uu here dropped the
+		// legitimate 3-7 uu Couplings on load.
+		double normalOffset = 0.0, lateralOffset = 0.0;
+		if( haveOurs && haveTheirs )
+		{
+			UACPRTerminalComponent::MeasureOffset( ourLocation, theirLocation, ourOutward, normalOffset, lateralOffset );
+		}
+		const bool coincidentForRestore =
+			normalOffset <= ACPRSpec::CoincidenceNormalTolerance + RepairCoincidenceTolerance &&
+			lateralOffset <= ACPRSpec::CoincidenceLateralTolerance + RepairCoincidenceTolerance;
 		const double opposition = ( haveOurs && haveTheirs )
 			? FVector::DotProduct( ourOutward.GetSafeNormal(), theirOutward.GetSafeNormal() ) : 0.0;
 
@@ -1540,9 +1553,10 @@ void FACPRCoupling::RestoreSaved( AActor* actor, IACPRTerminalHost* host )
 			reason = FString::Printf( TEXT( "different build spaces (%s vs %s) - 10.1" ),
 				*FACPRSpace::Describe( ourSpace ), *FACPRSpace::Describe( theirSpace ) );
 		}
-		else if( distance > RepairCoincidenceTolerance )
+		else if( !coincidentForRestore )
 		{
-			reason = FString::Printf( TEXT( "not coincident (%.1f uu apart)" ), distance );
+			reason = FString::Printf( TEXT( "not coincident (%.1f uu apart: %.1f along the normal, %.1f across)" ),
+				distance, normalOffset, lateralOffset );
 		}
 		else if( opposition > -0.99 )
 		{
@@ -1803,4 +1817,18 @@ void FACPRCoupling::LogHostSummary( AActor* actor, const IACPRTerminalHost* host
 		*FACPRSpace::Describe( FACPRSpace::OfActor( actor ) ),
 		proxy ? *proxy->GetName() : TEXT( "-" ),
 		*actor->GetActorLocation().ToString() );
+}
+
+void FACPRNet::MarkDirty( AActor* actor )
+{
+	if( !IsValid( actor ) || !actor->HasAuthority() || !actor->HasActorBegunPlay() )
+	{
+		return;
+	}
+	if( actor->GetNetMode() == NM_Standalone )
+	{
+		return;
+	}
+	actor->FlushNetDormancy();
+	actor->ForceNetUpdate();
 }

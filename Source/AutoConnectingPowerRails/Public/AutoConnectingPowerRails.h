@@ -37,6 +37,14 @@ private:
 	FDelegateHandle mBlueprintBuildModeHook;
 
 	/**
+	 * §14, multiplayer: the blueprint's construct message without our bridge child holograms (the server
+	 * rebuilds them from the manager's latch bits), and an Error when a placement request is over the size
+	 * the game delivers. Both ported from Vertical Conveyor Auto-Connect 1.1.0.
+	 */
+	FDelegateHandle mBlueprintSerializeConstructMessageHook;
+	FDelegateHandle mConstructHologramRequestHook;
+
+	/**
 	 * §16.4's events that vanilla never broadcasts, and §16.5's preview on vanilla machine holograms.
 	 * See UACPRWirelessLinkSubsystem's header for what each one is.
 	 */

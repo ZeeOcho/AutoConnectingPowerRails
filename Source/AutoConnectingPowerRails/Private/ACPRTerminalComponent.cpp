@@ -1,6 +1,7 @@
 // Auto-Connecting Power Rails — the terminal.
 
 #include "ACPRTerminalComponent.h"
+#include "ACPRCouplingCue.h"
 
 #include "ACPRDesignerSpace.h"
 #include "ACPRSpec.h"
@@ -105,12 +106,28 @@ void UACPRTerminalComponent::SetReplicatedState( EACPRTerminalState state )
 	{
 		return;
 	}
+	const EACPRTerminalState previous = mReplicatedState;
 	mReplicatedState = state;
+
+	// §12 on a client: the server's Coupling formed where this client cannot see it (Form runs on the
+	// authority only), so the cue plays from the replicated transition instead — Open to Coupled on an
+	// actor already in play. An actor's first replication is not a new Coupling (it arrives before
+	// BeginPlay), and the cue batches both halves of one Coupling into one spark.
+	const AActor* owner = GetOwner();
+	if( previous == EACPRTerminalState::Open && state == EACPRTerminalState::Coupled &&
+		owner && owner->HasActorBegunPlay() && !owner->HasAuthority() )
+	{
+		FACPRCouplingCue::Request( GetWorld(), GetComponentLocation(), GetOutwardAxis(),
+			FString::Printf( TEXT( "%s.%s (replicated)" ), *owner->GetName(), *GetName() ) );
+	}
+
 	NotifyOwner();
 }
 
 void UACPRTerminalComponent::NotifyOwner()
 {
+	UACPRTerminalRegistry::NoteChange();
+
 	// The event the indicators live on. The owner decides what to do with it; a host
 	// with no cue surfaces ignores it.
 	if( IACPRTerminalHost* host = Cast< IACPRTerminalHost >( GetOwner() ) )

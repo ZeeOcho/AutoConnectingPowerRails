@@ -451,14 +451,33 @@ private:
 	/** HandleBuildableConnectionRemapping's answer: blueprint index -> placed buildable. */
 	TMap< int32, TWeakObjectPtr< AFGBuildable > > mPlaced;
 
-	/** What a client's construct message carried, applied in PostConstructMessageDeserialization. */
-	struct FDeserializedLatch
-	{
-		int32 Terminal = INDEX_NONE;
-		TWeakObjectPtr< UACPRTerminalComponent > Target;
-		double Length = 0.0;
-	};
-	TArray< FDeserializedLatch > mDeserializedLatches;
+	/**
+	 * Multiplayer (§14): the construct message a client sends the server. Vanilla delivers one message of at
+	 * most MaxConstructMessageBytes and drops a larger one without a word, and a large blueprint fills much
+	 * of it already, so this manager adds as little as it can: a format byte, the state count, one latch bit
+	 * per state and, per latched state, the latched OB terminal (a net reference, a few bytes). Lengths and
+	 * bridges do not travel — the server derives both from its own world — and the bridge child holograms
+	 * are taken out of the blueprint's message by the module's hook (BridgeChildNamePrefix).
+	 */
+	static constexpr uint8 ConstructMessageFormat = 2;
+
+public:
+	/** Start of every bridge child hologram's name; the module strips these children from the construct message. */
+	static const TCHAR* BridgeChildNamePrefix;
+
+	/** The largest placement request the game delivers (the replicated array limit, measured by VCAC). */
+	static constexpr int32 MaxConstructMessageBytes = 65534;
+
+private:
+	/** Set by a deserialized message: this is a server-side manager rebuilding a client's latches. */
+	bool mFromConstructMessage = false;
+
+	/**
+	 * The server's half of §10.6 for one latched state: target (the client's, else found again here), the
+	 * latched geometry, the bridge child hologram. `placed` as everywhere else. False when the state had
+	 * to be released (nothing to build, or nothing buildable).
+	 */
+	bool RebuildLatchedState( int32 index, const FTerminalFrame& frame, bool placed, TSet< const UACPRTerminalComponent* >& claimed );
 
 	/** The Rail recipe a bridge is spawned from, and the build class's §11 limits. */
 	TSubclassOf< UFGRecipe > mRailRecipe;
@@ -469,6 +488,9 @@ private:
 
 	FVector mLastEvaluatedLocation = FVector::ZeroVector;
 	FQuat mLastEvaluatedRotation = FQuat::Identity;
+
+	/** UACPRTerminalRegistry::GetChangeVersion at the last evaluation: a still preview re-asks after a world change. */
+	uint32 mLastEvaluatedWorldVersion = 0;
 	bool mHasEvaluated = false;
 
 	/**

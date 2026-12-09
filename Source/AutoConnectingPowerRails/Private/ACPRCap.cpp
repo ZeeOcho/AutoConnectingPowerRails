@@ -189,8 +189,14 @@ void AACPRCap::EndPlay( const EEndPlayReason::Type endPlayReason )
 
 void AACPRCap::SetHostTerminal( AActor* hostActor, uint8 terminalIndex )
 {
+	const bool changed = mHostActor != hostActor || mHostTerminalIndex != terminalIndex;
 	mHostActor = hostActor;
 	mHostTerminalIndex = terminalIndex;
+	if( changed )
+	{
+		// A re-seat after BeginPlay (a split host): clients fit the Cap from these fields.
+		FACPRNet::MarkDirty( this );
+	}
 }
 
 UACPRTerminalComponent* AACPRCap::ResolveHostTerminal() const
@@ -210,6 +216,12 @@ UACPRTerminalComponent* AACPRCap::ResolveHostTerminal() const
 void AACPRCap::ApplyCap()
 {
 	UACPRTerminalComponent* terminal = ResolveHostTerminal();
+	if( !terminal && !HasAuthority() )
+	{
+		// A client's Cap can begin play before its host replicates; the host's own replicated
+		// terminal state carries the Capped state, so there is nothing to report here.
+		return;
+	}
 	if( !terminal )
 	{
 		// A saved Cap whose host no longer exists. §6.3 calls this class of thing "conservative save

@@ -35,6 +35,7 @@ void UACPRTerminalRegistry::RegisterTerminal( UACPRTerminalComponent* terminal )
 	{
 		return;
 	}
+	NoteChange();
 
 	const FIntVector cell = terminal->GetQuantizedLocation();
 	const TWeakObjectPtr< UACPRTerminalComponent > key( terminal );
@@ -76,6 +77,7 @@ void UACPRTerminalRegistry::UnregisterTerminal( UACPRTerminalComponent* terminal
 	{
 		return;
 	}
+	NoteChange();
 
 	const TWeakObjectPtr< UACPRTerminalComponent > key( terminal );
 
