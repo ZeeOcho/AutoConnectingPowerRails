@@ -317,6 +317,12 @@ void AACPROutlet::OnRep_Host()
 	if( HasActorBegunPlay() )
 	{
 		SetUpMeshes();
+		// The mount interface is pure geometry on a client (coupling stays with the server), but a
+		// client's previews read it, so it is seated again now that the host is known.
+		if( mHostMode == EACPROutletHostMode::Terminal && !HasAuthority() )
+		{
+			PlaceMountInterface();
+		}
 	}
 }
 
@@ -476,8 +482,9 @@ static TSubclassOf< UFGPoleConnectionsWidget > ACPRVanillaConnectionWidgetClass(
 		result = value;
 		ACPR_LOG( Verbose, OUTLET, TEXT( "connections widget class from %s: %s" ), PolePath, *value->GetName() );
 	}
-	else
+	else if( !IsRunningDedicatedServer() )
 	{
+		// A dedicated server draws no widgets, and its pole class may not carry one: not a problem there.
 		ACPR_LOG( Warning, OUTLET,
 			TEXT( "no connections widget class: pole=%s property=%d value=%s — set mConnectionWidgetClass on Build_PowerRailOutlet to the Mk1 pole's" ),
 			*GetNameSafe( poleClass ), property ? 1 : 0, *GetNameSafe( value ) );
@@ -551,6 +558,14 @@ void AACPROutlet::PlaceMountInterface()
 
 	if( !mMountInterface || !host || !hostTerminal )
 	{
+		// A client's Outlet can begin play before its host actor has replicated; OnRep_Host seats
+		// the mount when it arrives. Only the server's verdict is worth a Warning.
+		if( !HasAuthority() )
+		{
+			ACPR_LOG( Verbose, OUTLET, TEXT( "%s: host terminal not replicated yet (actor=%s index=%d); OnRep_Host seats the mount" ),
+				*GetName(), IsValid( mHostActor ) ? *mHostActor->GetName() : TEXT( "<null>" ), static_cast< int32 >( mHostTerminalIndex ) );
+			return;
+		}
 		ACPR_LOG( Warning, OUTLET,
 			TEXT( "%s is terminal-mounted and has no host terminal: actor=%s index=%d. "
 			      "It will carry power to nothing." ),

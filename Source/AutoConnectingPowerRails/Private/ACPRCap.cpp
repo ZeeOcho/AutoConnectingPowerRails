@@ -216,6 +216,12 @@ UACPRTerminalComponent* AACPRCap::ResolveHostTerminal() const
 void AACPRCap::ApplyCap()
 {
 	UACPRTerminalComponent* terminal = ResolveHostTerminal();
+	if( !terminal && !HasAuthority() )
+	{
+		// A client's Cap can begin play before its host replicates; the host's own replicated
+		// terminal state carries the Capped state, so there is nothing to report here.
+		return;
+	}
 	if( !terminal )
 	{
 		// A saved Cap whose host no longer exists. §6.3 calls this class of thing "conservative save
