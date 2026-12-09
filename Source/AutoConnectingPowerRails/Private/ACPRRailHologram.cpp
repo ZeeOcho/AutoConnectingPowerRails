@@ -1167,6 +1167,35 @@ void AACPRRailHologram::CheckRailPlacement()
 		return;
 	}
 
+	// §5.1 / §7.4, the span's two ends (1.2.0). A Rail that ENDS on a face pointing the same way as its own
+	// end lies inside that face's host — a lane Rail exactly one Junction long, laid through the Junction
+	// from face to face, was buildable because the span test below excludes both ends by design and a
+	// Junction has no clearance box. A face at an end is fine only when it opposes the end (it couples).
+	{
+		const FVector ends[ 2 ] = { origin, origin + axis * length };
+		const FVector endOutward[ 2 ] = { -axis, axis };
+		for( int32 e = 0; e < 2; ++e )
+		{
+			TArray< UACPRTerminalComponent* > atEnd;
+			registry->FindCoincident( ends[ e ], endOutward[ e ], nullptr, nullptr, atEnd );
+			for( const UACPRTerminalComponent* terminal : atEnd )
+			{
+				if( !terminal || terminal->IsPrivateInterface() || terminal == mAnchorTerminal.Get() )
+				{
+					continue;
+				}
+				if( FVector::DotProduct( terminal->GetOutwardAxis(), endOutward[ e ] ) > 0.5 )
+				{
+					AddConstructDisqualifier( mBlockedDisqualifier
+						? mBlockedDisqualifier
+						: TSubclassOf< UFGConstructDisqualifier >( UFGCDInvalidAimLocation::StaticClass() ) );
+					LogBlocked( terminal, e == 0 ? 0.0 : length, length, atEnd.Num(), TEXT( "BLOCKED (end inside host)" ) );
+					return;
+				}
+			}
+		}
+	}
+
 	TArray< UACPRTerminalComponent* > candidates;
 
 	// The bounds ARE the rule. Starting at mAxisTolerance excludes the anchor's own terminal at
